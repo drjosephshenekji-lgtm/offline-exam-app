@@ -1,0 +1,105 @@
+# Offline Exam (Android)
+
+Multiple-choice exams with **no internet**. The teacher's phone runs the exam; students join over the
+teacher's **hotspot** (about 10 phones) or a **Wi-Fi router** (30+ phones). One app for everyone:
+the teacher taps *I'm the teacher*, students tap *I'm a student*.
+
+## What it does
+
+**Teacher**
+- Write or paste the questions (simple text format, see below). Arabic and English both work.
+- Open a session: a QR code appears. Students scan it to join with their name.
+- See every student live: waiting / answering / paused / submitted / offline, how many questions they answered, and whether their screen is pinned.
+- Start the exam (timer), add 5 minutes, end it early.
+- **Live alerts with a beep** when a student cheats. Tap a student to see everything they did, unlock them, or remove them.
+- Results are graded automatically and saved as a CSV file in **Downloads** (opens in Excel / Google Sheets), with each student's answers, score and alerts. You can also share it (WhatsApp, email…).
+
+**Student phone: protection and detection**
+
+| What the student tries | What happens |
+|---|---|
+| Screenshot or screen recording | Blocked (the image comes out black). Android 14+ also **reports the attempt** to the teacher. |
+| Gemini "Ask about screen" / Circle to Search / Google Lens | They only get a black screen, so they can't read the questions. Opening the assistant over the exam is **reported**. |
+| Home button, recent apps, another app | The app is **pinned**, so they must unpin first. Unpinning and leaving are both **reported**, and their exam is paused. |
+| Pulling down notifications, pop-ups, floating apps | **Reported** ("screen covered"). Covered for more than 5 seconds counts as cheating. Floating translate bubbles are hidden (Android 12+). |
+| Copy / select / translate the text | Text can't be selected. Screen-reading "helper" apps are blocked from reading the questions (Android 14+), and any that are turned on are reported. |
+| Split screen | **Reported** |
+| Closing the app and coming back | Their answers are kept, and the rejoin is **reported** |
+| Turning the screen off | Reported as a warning |
+
+When "Pause a student's exam when they cheat" is on, a cheating student's exam is covered by a
+**"Your exam is paused"** screen until you tap their name → **Unlock exam**.
+
+> Honest limits: no app can stop a student photographing the screen with a second phone, so you
+> still need to watch the room. Screen pinning on a student's own phone needs their confirmation;
+> if they refuse, the teacher list shows **"not pinned"** next to their name.
+
+## Question format
+
+```
+1. What is the capital of France?
+a) London
+b) Paris *
+c) Rome
+d) Madrid
+
+2. ما عاصمة سوريا؟
+أ) حلب
+ب) دمشق *
+ج) حمص
+```
+
+- A question line, then 2–6 answers starting with `a)` `b)` `c)`… (or `A.` `B-` or `أ)` `ب)` `ج)` `د)`).
+- Put a star `*` after the correct answer.
+- Tap **Check questions** to find mistakes before the exam.
+- Quick way: ask Claude or Gemini *"Write 20 multiple-choice questions about … in this format: question line, then a) b) c) d) answers, star * after the correct one"* and paste the result.
+
+## Running an exam
+
+**Small class (≤ 10 students): your phone's hotspot**
+1. Turn on the hotspot. On Samsung you can raise the device limit in *Hotspot → Advanced → Max connections*. Mobile data can be off.
+2. Open the app → *I'm the teacher* → write the questions → **Open exam session**.
+3. Students connect to your hotspot. When the phone says "No internet", they choose **Stay connected**.
+4. Students open the app → *I'm a student* → name → **Scan teacher's QR code** → they accept **Pin**.
+5. When everyone's name is on your list, press **Start exam now**.
+
+**Big class (30+): a Wi-Fi router**
+1. Any cheap Wi-Fi router (TP-Link etc.) plugged into power. **It doesn't need internet.** Make sure *AP isolation / client isolation* is **off** in the router settings (it usually is).
+2. Your phone and all students' phones connect to the router's Wi-Fi.
+3. Same steps as above. The QR code automatically shows your phone's router address.
+
+**Tips**
+- Keep the teacher app open on screen during the exam (the screen stays on by itself). Keep the phone charging if the exam is long.
+- If a student can't connect: check they're on the right Wi-Fi with mobile data off, or have them type the address shown under your QR code.
+- If the QR shows a wrong address, tap **Try other address**.
+- Before the first exam, ask students to enable **App pinning** (Settings → Security → *App pinning* / *Pin windows*) so the pin prompt appears.
+
+## Installing
+
+The app is installed from an APK file, not the Play Store:
+1. Send `OfflineExam.apk` to each phone (WhatsApp, Bluetooth, Nearby Share, USB).
+2. Tap it → allow *Install unknown apps* for that app → **Install**. If Play Protect warns, choose *Install anyway* (it's because the app isn't from the Play Store).
+
+## Building the APK yourself (optional)
+
+**Option A: Android Studio (Windows or Mac)**
+1. Install Android Studio from developer.android.com/studio.
+2. *File → Open* → choose this `OfflineExam` folder. Wait for "Gradle sync" to finish (first time downloads ~1 GB).
+3. *Build → Build App Bundle(s) / APK(s) → Build APK(s)* → click **locate**. The file is `app-debug.apk`.
+
+**Option B: GitHub (no software to install)**
+This folder includes `.github/workflows/build.yml`. Upload the project to a GitHub repository; GitHub
+builds the APK automatically. Open the **Actions** tab → latest run → download **OfflineExam-APK**.
+
+## Project layout (for developers / AI assistants)
+
+| File | Purpose |
+|---|---|
+| `ExamServer.kt` | Small HTTP/JSON server on the teacher phone (port 8080): join, sync, exam, submit; grading; CSV |
+| `Net.kt` | Student HTTP client, binds traffic to Wi-Fi, finds the teacher's addresses |
+| `Models.kt` | Question model and text-format parser |
+| `TeacherSetupActivity.kt` | Exam editor and settings |
+| `TeacherDashboardActivity.kt` | QR code, live student list, alerts, controls, results |
+| `StudentJoinActivity.kt` | Name, QR scan, join |
+| `StudentExamActivity.kt` | Exam screen, FLAG_SECURE, screen pinning, all cheating detection |
+| `Ui.kt` | Small helpers for building screens in code |
