@@ -210,6 +210,7 @@ class StudentExamActivity : AppCompatActivity() {
         if (body.isNotEmpty()) c.add(label(body, 16f, C.GRAY), 10)
         if (actionText != null && action != null) c.add(button(actionText) { action() }, 18)
         content.add(c, 24)
+        if (key == "end") content.add(creditFooter(), 32)
     }
 
     private fun buildQuestions(r: JSONObject) {

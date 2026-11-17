@@ -101,3 +101,13 @@ fun Context.page(): Pair<ScrollView, LinearLayout> {
 fun Context.toast(s: String) {
     Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 }
+
+/** Credit line shown at the end of screens. */
+fun Context.creditFooter(): TextView {
+    val t = label(
+        "Developed and conceptualized by\nDr. Joseph George Shenekji\nPhD in Biotechnology Engineering\nDr.Josephshenekji@gmail.com",
+        13f, C.GRAY
+    )
+    t.gravity = android.view.Gravity.CENTER
+    return t
+}

@@ -37,6 +37,7 @@ class MainActivity : AppCompatActivity() {
             ), 6
         )
         col.add(tips, 28)
+        col.add(creditFooter(), 36)
         setContentView(scroll)
     }
 }
