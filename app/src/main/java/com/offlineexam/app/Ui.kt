@@ -105,7 +105,7 @@ fun Context.toast(s: String) {
 /** Credit line shown at the end of screens. */
 fun Context.creditFooter(): TextView {
     val t = label(
-        "Developed and conceptualized by\nDr. Joseph George Shenekji\nPhD in Biotechnology Engineering\nDr.Josephshenekji@gmail.com",
+        "Developed by Dr. Joseph George Shenekji\nPhD in Biotechnology Engineering\ndr.josephshenekji@gmail.com",
         13f, C.GRAY
     )
     t.gravity = android.view.Gravity.CENTER
