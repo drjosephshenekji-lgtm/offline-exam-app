@@ -34,6 +34,23 @@ When "Pause a student's exam when they cheat" is on, a cheating student's exam i
 > still need to watch the room. Screen pinning on a student's own phone needs their confirmation;
 > if they refuse, the teacher list shows **"not pinned"** next to their name.
 
+## iPhone students (Safari, nothing to install)
+
+The teacher's Android app also serves the exam as a web page. iPhone students:
+1. Connect to the teacher's hotspot / router Wi-Fi.
+2. Open the **Camera**, point it at the QR code on the teacher's phone and tap the link. The exam opens in **Safari**.
+   (Or type the address shown under the QR code into Safari, e.g. `http://192.168.43.1:8080`.)
+3. Type their name and tap **Join exam**.
+
+They appear in your list marked **iPhone/Safari**. On iPhone the page:
+- reports leaving the page (home screen, another app, another tab) and pauses the exam,
+- reports notifications / Control Center / Siri covering it,
+- blocks selecting and copying text, and reports copy attempts,
+- detects translation (the text is put back and it's reported),
+- keeps answers if the page is reloaded (reported as a rejoin).
+
+Limit: a web page **cannot block or detect screenshots** on iPhone. Watch iPhone students more closely, or use the Android app where possible.
+
 ## Question format
 
 ```

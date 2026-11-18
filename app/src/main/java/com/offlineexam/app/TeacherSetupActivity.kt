@@ -181,6 +181,11 @@ class TeacherSetupActivity : AppCompatActivity() {
 
     private fun startServer(cfg: ExamConfig) {
         thread {
+            ExamServer.webPage = try {
+                assets.open("exam.html").use { it.readBytes() }
+            } catch (e: Exception) {
+                null
+            }
             val error = try {
                 ExamServer.start(cfg)
                 null

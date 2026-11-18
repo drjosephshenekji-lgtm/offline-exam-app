@@ -96,7 +96,8 @@ class TeacherDashboardActivity : AppCompatActivity() {
             label(
                 "1. Students connect to the same Wi-Fi as this phone (your hotspot or the router). " +
                     "If their phone says \"No internet\", they choose \"Stay connected\".\n" +
-                    "2. They open Offline Exam → I'm a student → type their name → scan this code.",
+                    "2. Android: open Offline Exam → I'm a student → type their name → scan this code.\n" +
+                    "3. iPhone: open the Camera, scan this code and tap the link. The exam opens in Safari.",
                 14f, C.GRAY
             ), 6
         )
@@ -208,12 +209,12 @@ class TeacherDashboardActivity : AppCompatActivity() {
         val students = ExamServer.snapshot()
         val online = students.count { it.status == "Waiting" || it.status == "Answering" || it.status == "Paused" }
         val submitted = students.count { it.status == "Submitted" }
-        val notPinned = students.count { !it.pinned && (it.status == "Waiting" || it.status == "Answering") }
+        val notPinned = students.count { !it.web && !it.pinned && (it.status == "Waiting" || it.status == "Answering") }
         countsText.text = "Joined ${students.size}  ·  Connected $online  ·  Submitted $submitted" +
             (if (notPinned > 0) "  ·  Not pinned $notPinned" else "")
 
         val sig = students.joinToString("|") {
-            "${it.id},${it.name},${it.status},${it.answered},${it.score},${it.violations},${it.warnings},${it.pinned}"
+            "${it.id},${it.name},${it.status},${it.answered},${it.score},${it.violations},${it.warnings},${it.pinned},${it.web}"
         } + info.state.name
         if (sig != lastStudentsSig) {
             lastStudentsSig = sig
@@ -263,7 +264,8 @@ class TeacherDashboardActivity : AppCompatActivity() {
         val detail = StringBuilder(statusIcon(s.status) + " " + s.status)
         if (info.state != ExamState.WAITING) detail.append(" · ${s.answered}/$total answered")
         if (s.status == "Submitted") detail.append(" · score ${s.score}/$total")
-        if (!s.pinned && (s.status == "Waiting" || s.status == "Answering")) detail.append(" · not pinned")
+        if (s.web) detail.append(" · iPhone/Safari")
+        else if (!s.pinned && (s.status == "Waiting" || s.status == "Answering")) detail.append(" · not pinned")
         left.addView(label(detail.toString(), 13f, C.GRAY))
         row.addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
@@ -342,7 +344,8 @@ class TeacherDashboardActivity : AppCompatActivity() {
         val msg = StringBuilder()
         msg.append("Status: ${s.status}\n")
         msg.append("Answered: ${s.answered}   Score: ${s.score}\n")
-        msg.append("Screen pinned: ${if (s.pinned) "yes" else "no"}\n\n")
+        if (s.web) msg.append("Device: iPhone / web browser (screenshots can't be detected)\n\n")
+        else msg.append("Screen pinned: ${if (s.pinned) "yes" else "no"}\n\n")
         if (s.events.isEmpty()) msg.append("No events.")
         for (e in s.events.reversed()) {
             val icon = when (e.severity) {
@@ -454,7 +457,7 @@ class TeacherDashboardActivity : AppCompatActivity() {
         nextAddrBtn.visibility = if (addresses.size > 1) View.VISIBLE else View.GONE
         qrImage.visibility = View.VISIBLE
         try {
-            val bmp = BarcodeEncoder().encodeBitmap(Net.QR_PREFIX + addr, BarcodeFormat.QR_CODE, 600, 600)
+            val bmp = BarcodeEncoder().encodeBitmap("http://$addr/", BarcodeFormat.QR_CODE, 600, 600)
             qrImage.setImageBitmap(bmp)
         } catch (e: Exception) {
             qrImage.visibility = View.GONE

@@ -36,6 +36,7 @@ class StudentRec(
     var locked = false
     var removed = false
     var pinned = false
+    var web = false   // joined from a web browser (e.g. iPhone Safari)
     val answers = HashMap<Int, Int>()
     val events = ArrayList<EventRec>()
     var violations = 0
@@ -52,7 +53,8 @@ class StudentView(
     val warnings: Int,
     val pinned: Boolean,
     val locked: Boolean,
-    val events: List<EventRec>
+    val events: List<EventRec>,
+    val web: Boolean
 )
 
 class ServerInfo(
@@ -85,6 +87,9 @@ object ExamServer {
     private var violationSeq = 0
 
     @Volatile private var serverSocket: ServerSocket? = null
+    /** The Safari / web-browser exam page (loaded from assets/exam.html). */
+    @Volatile var webPage: ByteArray? = null
+
     @Volatile var running = false
         private set
     private val pool = Executors.newCachedThreadPool()
@@ -188,7 +193,7 @@ object ExamServer {
         students.values.map { s ->
             StudentView(
                 s.id, s.name, statusLabel(s, now), s.answers.size, score(s),
-                s.violations, s.warnings, s.pinned, s.locked, ArrayList(s.events)
+                s.violations, s.warnings, s.pinned, s.locked, ArrayList(s.events), s.web
             )
         }
     }
@@ -373,6 +378,7 @@ object ExamServer {
             if (existing.removed) return err("Your teacher removed you from this exam")
             if (existing.submitted) return err("You already submitted this exam")
             existing.name = name
+            if (body.optString("client") == "web") existing.web = true
             existing.lastSeen = System.currentTimeMillis()
             addEvent(
                 existing, "rejoin",
@@ -394,6 +400,7 @@ object ExamServer {
         }
         val id = UUID.randomUUID().toString().replace("-", "").take(12)
         val s = StudentRec(id, name, device, qOrder, optOrder)
+        s.web = body.optString("client") == "web"
         val duplicate = students.values.any { !it.removed && it.name.equals(name, ignoreCase = true) }
         students[id] = s
         if (device.isNotEmpty()) byDevice[device] = id
@@ -455,6 +462,7 @@ object ExamServer {
                 val requestLine = readLine(input) ?: return
                 val parts = requestLine.split(" ")
                 if (parts.size < 2) return
+                val method = parts[0].uppercase()
                 val target = parts[1]
                 var contentLength = 0
                 while (true) {
@@ -475,6 +483,21 @@ object ExamServer {
                 }
                 val bodyText = String(bodyBytes, 0, off, StandardCharsets.UTF_8)
                 val path = target.substringBefore('?')
+                if (method == "GET" && path != "/ping") {
+                    val page = webPage
+                    val isPage = path == "/" || path == "/index.html" || path == "/exam"
+                    val bytes = if (isPage && page != null) page else "Not found".toByteArray(StandardCharsets.UTF_8)
+                    val head = (if (isPage && page != null) "HTTP/1.1 200 OK\r\n" else "HTTP/1.1 404 Not Found\r\n") +
+                        "Content-Type: " + (if (isPage) "text/html" else "text/plain") + "; charset=utf-8\r\n" +
+                        "Content-Length: ${bytes.size}\r\n" +
+                        "Cache-Control: no-store\r\n" +
+                        "Connection: close\r\n\r\n"
+                    val out = s.getOutputStream()
+                    out.write(head.toByteArray(StandardCharsets.ISO_8859_1))
+                    out.write(bytes)
+                    out.flush()
+                    return
+                }
                 val body = try {
                     if (bodyText.isBlank()) JSONObject() else JSONObject(bodyText)
                 } catch (e: Exception) {
