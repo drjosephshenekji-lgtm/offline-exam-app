@@ -51,6 +51,21 @@ They appear in your list marked **iPhone/Safari**. On iPhone the page:
 
 Limit: a web page **cannot block or detect screenshots** on iPhone. Watch iPhone students more closely, or use the Android app where possible.
 
+## Arabic
+
+- Tap **العربية** on the home screen to switch the app to Arabic (right-to-left). Tap **English** to switch back.
+- In *Create exam → Settings → Exam language*, choose **العربية** so the iPhone page, the alerts you receive and the results file are in Arabic. Android students who never picked a language follow the exam language too.
+- Questions and answers can be written in Arabic with أ) ب) ج) د).
+
+## Pictures in questions
+
+1. Write the questions as usual.
+2. Tap **🖼 Add picture to a question**, choose the question, then pick a picture from the gallery.
+3. A line like `[img:img_1732..jpg]` appears under that question. Don't edit that line; delete it to remove the picture, or use the button again to replace or remove it.
+4. **Check questions** shows small previews of all pictures.
+
+Pictures are resized automatically (max 1280 px) so 30 students can load them quickly over the hotspot or router. Students tap a picture to see it full screen and pinch to zoom. On Android, screenshots of pictures are blocked like the rest of the exam.
+
 ## Question format
 
 ```

@@ -1,6 +1,11 @@
 package com.offlineexam.app
 
-data class Question(val text: String, val options: List<String>, val correct: Int)
+data class Question(
+    val text: String,
+    val options: List<String>,
+    val correct: Int,
+    val image: String? = null          // picture file name, or null
+)
 
 data class ExamConfig(
     val title: String,
@@ -9,15 +14,27 @@ data class ExamConfig(
     val shuffleAnswers: Boolean,
     val pauseOnViolation: Boolean,
     val showScore: Boolean,
-    val questions: List<Question>
+    val questions: List<Question>,
+    val lang: String = "en"            // "en" or "ar": students' web page, alerts and results
 )
 
-class ParseResult(val questions: List<Question>, val error: String?)
+/**
+ * questionLines[i]: line number of question i's first line.
+ * insertLines[i]: line number where a picture line can be inserted for question i (just before its answers).
+ * imageLines[i]: line number of question i's picture line, or -1.
+ */
+class ParseResult(
+    val questions: List<Question>,
+    val error: String?,
+    val insertLines: List<Int> = emptyList(),
+    val imageLines: List<Int> = emptyList()
+)
 
 /**
  * Reads questions written in this simple format:
  *
  *   1. What is the capital of France?
+ *   [img:img_123.jpg]          (optional picture, added with the "Add picture" button)
  *   a) London
  *   b) Paris *
  *   c) Rome
@@ -29,7 +46,8 @@ object QuestionParser {
     private val optionRegex =
         Regex("^(\\*?)\\s*([A-Fa-f]|أ|ا|ب|ج|د|هـ|ه|و)\\s*[).:\\-]\\s*(.+)$")
     private val numberPrefix =
-        Regex("^(?:[Qq]\\s*\\d*\\s*[:.)\\-]\\s*|\\d+\\s*[.):\\-]\\s+)")
+        Regex("^(?:[Qq]\\s*\\d*\\s*[:.)\\-]\\s*|س\\s*\\d*\\s*[:.)\\-]\\s*|[0-9٠-٩]+\\s*[.):\\-]\\s+)")
+    val imageRegex = Regex("^\\[\\s*(?:img|image|صورة)\\s*:\\s*([A-Za-z0-9_.\\-]+)\\s*]$", RegexOption.IGNORE_CASE)
 
     const val SAMPLE = """1. What is the capital of France?
 a) London
@@ -49,22 +67,61 @@ b) 56 *
 c) 64
 d) 48"""
 
+    const val SAMPLE_AR = """1. ما عاصمة سوريا؟
+أ) حلب
+ب) دمشق *
+ج) حمص
+د) اللاذقية
+
+2. ما الكوكب المعروف بالكوكب الأحمر؟
+أ) الزهرة
+ب) المشتري
+ج) المريخ *
+د) زحل
+
+3. ناتج 7 × 8 = ؟
+أ) 54
+ب) 56 *
+ج) 64
+د) 48"""
+
+    private fun e(en: String, ar: String) = t(en, ar)
+
     fun parse(text: String): ParseResult {
         val out = ArrayList<Question>()
+        val insertLines = ArrayList<Int>()
+        val imageLines = ArrayList<Int>()
         var qText: StringBuilder? = null
+        var qInsert = -1
+        var qImage: String? = null
+        var qImageLine = -1
         val opts = ArrayList<String>()
         var correct = -1
         var correctCount = 0
 
         fun finish(): String? {
-            val t = qText ?: return null
+            val tx = qText ?: return null
             val n = out.size + 1
-            val preview = t.toString().take(40)
-            if (opts.size < 2) return "Question $n has fewer than 2 answers: \"$preview\""
-            if (correctCount == 0) return "Question $n has no correct answer. Put * after the correct answer: \"$preview\""
-            if (correctCount > 1) return "Question $n has more than one answer marked with *: \"$preview\""
-            out.add(Question(t.toString().trim(), ArrayList(opts), correct))
+            val preview = tx.toString().take(40)
+            if (opts.size < 2) return e(
+                "Question $n has fewer than 2 answers: \"$preview\"",
+                "السؤال $n فيه أقل من إجابتين: \"$preview\""
+            )
+            if (correctCount == 0) return e(
+                "Question $n has no correct answer. Put * after the correct answer: \"$preview\"",
+                "السؤال $n بلا إجابة صحيحة. ضع * بعد الإجابة الصحيحة: \"$preview\""
+            )
+            if (correctCount > 1) return e(
+                "Question $n has more than one answer marked with *: \"$preview\"",
+                "السؤال $n فيه أكثر من إجابة عليها *: \"$preview\""
+            )
+            out.add(Question(tx.toString().trim(), ArrayList(opts), correct, qImage))
+            insertLines.add(qInsert)
+            imageLines.add(qImageLine)
             qText = null
+            qInsert = -1
+            qImage = null
+            qImageLine = -1
             opts.clear()
             correct = -1
             correctCount = 0
@@ -75,10 +132,28 @@ d) 48"""
         for (i in lines.indices) {
             val line = lines[i].trim()
             if (line.isEmpty()) continue
+
+            val img = imageRegex.find(line)
+            if (img != null) {
+                if (qText == null) {
+                    return ParseResult(out, e(
+                        "Line ${i + 1}: a picture line appears before any question",
+                        "السطر ${i + 1}: سطر صورة قبل أي سؤال"
+                    ))
+                }
+                qImage = img.groupValues[1]
+                qImageLine = i
+                if (opts.isEmpty()) qInsert = i + 1
+                continue
+            }
+
             val m = optionRegex.find(line)
             if (m != null) {
                 if (qText == null) {
-                    return ParseResult(out, "Line ${i + 1}: an answer appears before any question: \"${line.take(40)}\"")
+                    return ParseResult(out, e(
+                        "Line ${i + 1}: an answer appears before any question: \"${line.take(40)}\"",
+                        "السطر ${i + 1}: إجابة قبل أي سؤال: \"${line.take(40)}\""
+                    ))
                 }
                 var body = m.groupValues[3].trim()
                 var isCorrect = m.groupValues[1] == "*"
@@ -90,8 +165,12 @@ d) 48"""
                     isCorrect = true
                     body = body.drop(1).trim()
                 }
-                if (body.isEmpty()) return ParseResult(out, "Line ${i + 1}: empty answer")
-                if (opts.size >= 6) return ParseResult(out, "Line ${i + 1}: a question can have at most 6 answers")
+                if (body.isEmpty()) return ParseResult(out, e("Line ${i + 1}: empty answer", "السطر ${i + 1}: إجابة فارغة"))
+                if (opts.size >= 6) return ParseResult(out, e(
+                    "Line ${i + 1}: a question can have at most 6 answers",
+                    "السطر ${i + 1}: السؤال يمكن أن يحوي 6 إجابات كحد أقصى"
+                ))
+                if (opts.isEmpty() && qImageLine < 0) qInsert = i
                 if (isCorrect) {
                     correct = opts.size
                     correctCount++
@@ -99,8 +178,8 @@ d) 48"""
                 opts.add(body)
             } else {
                 if (qText != null && opts.isNotEmpty()) {
-                    val e = finish()
-                    if (e != null) return ParseResult(out, e)
+                    val err = finish()
+                    if (err != null) return ParseResult(out, err)
                 }
                 val current = qText
                 if (current == null) {
@@ -108,11 +187,12 @@ d) 48"""
                 } else {
                     current.append('\n').append(line)
                 }
+                qInsert = i + 1
             }
         }
-        val e = finish()
-        if (e != null) return ParseResult(out, e)
-        if (out.isEmpty()) return ParseResult(out, "No questions found.")
-        return ParseResult(out, null)
+        val err = finish()
+        if (err != null) return ParseResult(out, err)
+        if (out.isEmpty()) return ParseResult(out, e("No questions found.", "لم يتم العثور على أسئلة."))
+        return ParseResult(out, null, insertLines, imageLines)
     }
 }

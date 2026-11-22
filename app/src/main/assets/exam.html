@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" translate="no" class="notranslate">
+<html lang="en" dir="ltr" translate="no" class="notranslate">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
@@ -9,34 +9,44 @@
 <style>
   * { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   input[type=text] { -webkit-user-select: text; user-select: text; }
-  html, body { margin: 0; background: #F3F5F9; color: #111827; font-family: -apple-system, system-ui, "Segoe UI", Roboto, Tahoma, sans-serif; }
+  html, body { margin: 0; background: #F3F5F9; color: #111827; font-family: -apple-system, system-ui, "Segoe UI", Roboto, Tahoma, "Geeza Pro", sans-serif; }
   header { position: sticky; top: 0; z-index: 5; display: none; align-items: center; gap: 12px; background: #fff; padding: 10px 16px; border-bottom: 1px solid #E5E7EB; }
   header .who { flex: 1; min-width: 0; }
   #hname { font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #prog { font-size: 13px; color: #6B7280; }
-  #timer { font-size: 24px; font-weight: 700; color: #1E5AA8; font-variant-numeric: tabular-nums; }
+  #timer { font-size: 24px; font-weight: 700; color: #1E5AA8; font-variant-numeric: tabular-nums; direction: ltr; }
   #banner { display: none; background: #E07B00; color: #fff; padding: 8px 16px; font-size: 14px; }
   main { max-width: 720px; margin: 0 auto; padding: 6px 14px 48px; }
   .card { background: #fff; border: 1px solid #E5E7EB; border-radius: 14px; padding: 14px 16px; margin-top: 12px; }
   h1 { font-size: 22px; margin: 0 0 8px; }
-  .muted { color: #6B7280; font-size: 15px; line-height: 1.45; margin: 6px 0; white-space: pre-line; }
+  .muted { color: #6B7280; font-size: 15px; line-height: 1.5; margin: 6px 0; white-space: pre-line; }
   .err { color: #C62828; font-size: 15px; margin: 10px 0 0; white-space: pre-line; }
   .qn { font-size: 13px; color: #6B7280; font-weight: 700; }
-  .qt { font-size: 18px; line-height: 1.45; margin: 6px 0 8px; white-space: pre-wrap; unicode-bidi: plaintext; }
-  label.opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 8px; font-size: 17px; line-height: 1.4; border-radius: 10px; unicode-bidi: plaintext; }
+  .qt { font-size: 18px; line-height: 1.5; margin: 6px 0 8px; white-space: pre-wrap; unicode-bidi: plaintext; text-align: start; }
+  .pic { position: relative; margin: 8px 0 6px; border: 1px solid #E5E7EB; border-radius: 10px; background: #F9FAFB; text-align: center; min-height: 60px; overflow: hidden; }
+  .pic img { display: block; max-width: 100%; max-height: 300px; margin: 0 auto; -webkit-user-drag: none; pointer-events: none; }
+  .pic .hint { position: absolute; bottom: 6px; inset-inline-end: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 8px; }
+  .pic .msg { padding: 22px 12px; color: #6B7280; font-size: 14px; }
+  label.opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 8px; font-size: 17px; line-height: 1.45; border-radius: 10px; }
+  label.opt span { unicode-bidi: plaintext; text-align: start; flex: 1; }
   label.opt.sel { background: #EAF1FB; }
   label.opt input { width: 22px; height: 22px; margin: 1px 0 0; flex: none; }
   button.btn { display: block; width: 100%; border: 0; border-radius: 10px; padding: 14px; font-size: 17px; color: #fff; background: #1E5AA8; margin-top: 14px; font-family: inherit; }
   button.green { background: #1E8E4E; }
   button.gray { background: #6B7280; }
+  button.small { display: inline-block; width: auto; padding: 6px 14px; font-size: 14px; margin: 0; }
   button:disabled { opacity: .5; }
-  input[type=text] { width: 100%; font-size: 17px; padding: 12px; border: 1px solid #E5E7EB; border-radius: 8px; margin-top: 8px; font-family: inherit; }
-  #overlay, #modal { display: none; position: fixed; inset: 0; top: 0; left: 0; right: 0; bottom: 0; z-index: 20; align-items: center; justify-content: center; text-align: center; padding: 28px; }
-  #overlay { background: rgba(255, 255, 255, .97); }
+  input[type=text] { width: 100%; font-size: 17px; padding: 12px; border: 1px solid #E5E7EB; border-radius: 8px; margin-top: 8px; font-family: inherit; unicode-bidi: plaintext; }
+  #overlay, #modal, #viewer { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 20; align-items: center; justify-content: center; text-align: center; padding: 28px; }
+  #overlay { background: rgba(255, 255, 255, .97); z-index: 30; }
   #overlay h1 { color: #C62828; font-size: 24px; }
   #modal { background: rgba(0, 0, 0, .45); }
-  #modal .box { background: #fff; border-radius: 14px; padding: 20px; width: 100%; max-width: 420px; text-align: left; }
-  .credit { text-align: center; color: #6B7280; font-size: 13px; line-height: 1.5; margin-top: 32px; white-space: pre-line; }
+  #modal .box { background: #fff; border-radius: 14px; padding: 20px; width: 100%; max-width: 420px; text-align: start; }
+  #viewer { background: #000; padding: 0; overflow: auto; -webkit-overflow-scrolling: touch; }
+  #viewer img { max-width: 100%; max-height: 100%; -webkit-user-drag: none; }
+  #viewer .close { position: fixed; top: 10px; inset-inline-end: 14px; color: #fff; font-size: 30px; background: none; border: 0; padding: 8px 12px; }
+  .langbar { text-align: end; margin-top: 10px; }
+  .credit { text-align: center; color: #6B7280; font-size: 13px; line-height: 1.5; margin-top: 32px; white-space: pre-line; direction: ltr; }
 </style>
 </head>
 <body>
@@ -44,27 +54,103 @@
   <div class="who"><div id="hname"></div><div id="prog"></div></div>
   <div id="timer"></div>
 </header>
-<div id="banner">⚠ Lost connection to the teacher. Stay on this page — your answers are kept and will be sent automatically.</div>
+<div id="banner"></div>
 <main id="main"></main>
 
 <div id="overlay"><div>
   <div style="font-size:60px">⏸</div>
-  <h1>Your exam is paused</h1>
-  <p class="muted">Your teacher was alerted that you left the exam page, or tried to copy or translate it.</p>
-  <p class="muted">Raise your hand. Only your teacher can unlock your exam.</p>
+  <h1 id="ovH"></h1>
+  <p class="muted" id="ovP1"></p>
+  <p class="muted" id="ovP2"></p>
 </div></div>
 
 <div id="modal"><div class="box">
-  <h1>Submit your exam?</h1>
+  <h1 id="mH"></h1>
   <p class="muted" id="modalText"></p>
-  <button class="btn green" id="mYes">Submit</button>
-  <button class="btn gray" id="mNo">Go back</button>
+  <button class="btn green" id="mYes"></button>
+  <button class="btn gray" id="mNo"></button>
 </div></div>
+
+<div id="viewer"><button class="close" id="vClose">✕</button><img id="vImg" alt=""></div>
 
 <script>
 (function () {
   "use strict";
   var CREDIT = "Developed by Dr. Joseph George Shenekji\nPhD in Biotechnology Engineering\ndr.josephshenekji@gmail.com";
+
+  // ---------------------------------------------------------------- texts
+  var TEXT = {
+    en: {
+      join: "Join the exam",
+      joinHelp: "You must be connected to your teacher's Wi-Fi.\nKeep this page open until you submit. Leaving it is reported to your teacher.",
+      namePh: "Your full name", joinBtn: "Join exam",
+      needName: "❌ Type your full name first.", connecting: "Connecting to the teacher…",
+      noReach: "❌ Can't reach the teacher's phone.\nCheck that you're connected to the teacher's Wi-Fi, then try again.",
+      couldNotJoin: "Could not join", connectingH: "Connecting…", talking: "Talking to your teacher's phone.",
+      sessionGone: "Your teacher's exam session was closed or restarted. Join again to continue.",
+      removedH: "Removed from the exam", removedP: "Your teacher removed you from this exam.",
+      submittedH: "✅ Answers submitted", score: "Your score: {0} / {1}", received: "Your teacher has received your answers.",
+      endedH: "The exam has ended", endedP: "Your saved answers were sent to your teacher.",
+      waitingH: "You're in, {0} 👋",
+      waitingP: "Wait here — the questions will appear by themselves when your teacher starts the exam.\n\nDon't leave this page, don't switch apps, and keep the screen on.",
+      loading: "Loading questions…", qOf: "Question {0} of {1}", answered: "Answered {0} of {1}",
+      submit: "Submit exam", submitting: "Submitting…",
+      mTitle: "Submit your exam?", mUn: "You have {0} unanswered question(s). After submitting you can't change your answers.",
+      mAll: "All questions answered. After submitting you can't change your answers.", mYes: "Submit", mNo: "Go back",
+      lost: "⚠ Lost connection to the teacher. Stay on this page — your answers are kept and will be sent automatically.",
+      ovH: "Your exam is paused", ovP1: "Your teacher was alerted that you left the exam page, or tried to copy or translate it.",
+      ovP2: "Raise your hand. Only your teacher can unlock your exam.",
+      picLoading: "Loading picture…", picFail: "Couldn't load the picture. Tap to try again.", picHint: "🔍 Tap to enlarge",
+      other: "العربية"
+    },
+    ar: {
+      join: "الانضمام إلى الامتحان",
+      joinHelp: "يجب أن تكون متصلًا بشبكة الواي فاي الخاصة بالمعلم.\nأبقِ هذه الصفحة مفتوحة حتى التسليم. الخروج منها يصل كتنبيه إلى المعلم.",
+      namePh: "اسمك الكامل", joinBtn: "انضمام",
+      needName: "❌ اكتب اسمك الكامل أولًا.", connecting: "جارٍ الاتصال بالمعلم…",
+      noReach: "❌ تعذّر الوصول إلى هاتف المعلم.\nتأكد من اتصالك بشبكة الواي فاي الخاصة بالمعلم ثم حاول مجددًا.",
+      couldNotJoin: "تعذّر الانضمام", connectingH: "جارٍ الاتصال…", talking: "جارٍ التواصل مع هاتف المعلم.",
+      sessionGone: "أُغلقت جلسة الامتحان أو أُعيد تشغيلها. انضم مجددًا للمتابعة.",
+      removedH: "استُبعدت من الامتحان", removedP: "استبعدك المعلم من هذا الامتحان.",
+      submittedH: "✅ تم تسليم الإجابات", score: "علامتك: {0} من {1}", received: "استلم المعلم إجاباتك.",
+      endedH: "انتهى الامتحان", endedP: "أُرسلت إجاباتك المحفوظة إلى المعلم.",
+      waitingH: "أهلًا {0} 👋 أنت في الامتحان",
+      waitingP: "انتظر هنا — ستظهر الأسئلة تلقائيًا عندما يبدأ المعلم الامتحان.\n\nلا تغادر هذه الصفحة ولا تنتقل لتطبيق آخر، وأبقِ الشاشة مضاءة.",
+      loading: "جارٍ تحميل الأسئلة…", qOf: "السؤال {0} من {1}", answered: "أجبت عن {0} من {1}",
+      submit: "تسليم الامتحان", submitting: "جارٍ التسليم…",
+      mTitle: "تسليم الامتحان؟", mUn: "لديك {0} سؤال دون إجابة. بعد التسليم لا يمكنك تغيير إجاباتك.",
+      mAll: "أجبت عن كل الأسئلة. بعد التسليم لا يمكنك تغيير إجاباتك.", mYes: "تسليم", mNo: "رجوع",
+      lost: "⚠ انقطع الاتصال بالمعلم. ابقَ في هذه الصفحة — إجاباتك محفوظة وستُرسل تلقائيًا.",
+      ovH: "امتحانك موقوف", ovP1: "وصل تنبيه إلى المعلم بأنك خرجت من صفحة الامتحان أو حاولت نسخها أو ترجمتها.",
+      ovP2: "ارفع يدك. المعلم وحده يستطيع فتح امتحانك.",
+      picLoading: "جارٍ تحميل الصورة…", picFail: "تعذّر تحميل الصورة. اضغط للمحاولة مجددًا.", picHint: "🔍 اضغط للتكبير",
+      other: "English"
+    }
+  };
+  var LETTERS_AR = ["أ", "ب", "ج", "د", "هـ", "و", "ز", "ح"];
+  var lang = "en";
+
+  function T(key) {
+    var s = (TEXT[lang] && TEXT[lang][key]) || TEXT.en[key] || key;
+    for (var i = 1; i < arguments.length; i++) s = s.replace("{" + (i - 1) + "}", arguments[i]);
+    return s;
+  }
+  function letter(i) { return lang === "ar" ? (LETTERS_AR[i] || String(i + 1)) : String.fromCharCode(65 + i); }
+
+  function setLang(l, remember) {
+    lang = (l === "ar") ? "ar" : "en";
+    var h = document.documentElement;
+    h.setAttribute("lang", lang);
+    h.setAttribute("dir", lang === "ar" ? "rtl" : "ltr");
+    if (remember) save("oe_lang", lang);
+    $("banner").textContent = T("lost");
+    $("ovH").textContent = T("ovH");
+    $("ovP1").textContent = T("ovP1");
+    $("ovP2").textContent = T("ovP2");
+    $("mH").textContent = T("mTitle");
+    $("mYes").textContent = T("mYes");
+    $("mNo").textContent = T("mNo");
+  }
 
   // ---------------------------------------------------------------- helpers
   function $(id) { return document.getElementById(id); }
@@ -105,29 +191,38 @@
   var endAt = 0, lastOk = Date.now(), mode = "";
   var hiddenAt = 0, blurAt = 0, modalOpen = false, lastTranslateReport = 0;
   var syncTimer = null, inFlight = false, wakePending = false;
+  var lastJoinMsg = "", lastJoinErr = false;
 
   // ---------------------------------------------------------------- screens
   function showJoin(msg, isErr) {
     mode = "join";
+    lastJoinMsg = msg || "";
+    lastJoinErr = !!isErr;
     $("hdr").style.display = "none";
     var m = $("main");
     m.innerHTML = "";
+    var bar = el("div", "langbar");
+    var lb = el("button", "btn gray small", T("other"));
+    lb.onclick = function () { setLang(lang === "ar" ? "en" : "ar", true); showJoin(lastJoinMsg, lastJoinErr); };
+    bar.appendChild(lb);
+    m.appendChild(bar);
     var c = el("div", "card");
-    c.appendChild(el("h1", null, "Join the exam"));
-    c.appendChild(el("p", "muted", "You must be connected to your teacher's Wi-Fi.\nKeep this page open until you submit. Leaving it is reported to your teacher."));
+    c.appendChild(el("h1", null, T("join")));
+    c.appendChild(el("p", "muted", T("joinHelp")));
     var inp = el("input");
     inp.type = "text";
-    inp.placeholder = "Your full name";
+    inp.placeholder = T("namePh");
     inp.autocomplete = "name";
+    inp.setAttribute("dir", "auto");
     inp.value = load("oe_name") || "";
     c.appendChild(inp);
-    var b = el("button", "btn green", "Join exam");
+    var b = el("button", "btn green", T("joinBtn"));
     c.appendChild(b);
     var s = el("p", isErr ? "err" : "muted", msg || "");
     c.appendChild(s);
     function go() {
       var n = inp.value.trim().replace(/\s+/g, " ");
-      if (n.length < 2) { s.className = "err"; s.textContent = "❌ Type your full name first."; return; }
+      if (n.length < 2) { s.className = "err"; s.textContent = T("needName"); return; }
       inp.blur();
       join(n, b, s);
     }
@@ -139,12 +234,12 @@
 
   function join(n, btn, statusEl) {
     if (btn) btn.disabled = true;
-    if (statusEl) { statusEl.className = "muted"; statusEl.textContent = "Connecting to the teacher…"; }
+    if (statusEl) { statusEl.className = "muted"; statusEl.textContent = T("connecting"); }
     api("/join", { name: n, device: device, client: "web" }).then(function (r) {
       if (!r.ok) {
         save("oe_sid", null);
-        if (btn) { btn.disabled = false; statusEl.className = "err"; statusEl.textContent = "❌ " + (r.error || "Could not join"); }
-        else showJoin("❌ " + (r.error || "Could not join"), true);
+        if (btn) { btn.disabled = false; statusEl.className = "err"; statusEl.textContent = "❌ " + (r.error || T("couldNotJoin")); }
+        else showJoin("❌ " + (r.error || T("couldNotJoin")), true);
         return;
       }
       sid = r.id;
@@ -153,9 +248,8 @@
       save("oe_sid", sid);
       startSession(r.title);
     }, function () {
-      var msg = "❌ Can't reach the teacher's phone.\nCheck that you're connected to the teacher's Wi-Fi, then try again.";
-      if (btn) { btn.disabled = false; statusEl.className = "err"; statusEl.textContent = msg; }
-      else showJoin(msg, true);
+      if (btn) { btn.disabled = false; statusEl.className = "err"; statusEl.textContent = T("noReach"); }
+      else showJoin(T("noReach"), true);
     });
   }
 
@@ -175,11 +269,47 @@
     document.title = title || "Exam";
     $("hdr").style.display = "flex";
     $("hname").textContent = studentName;
-    showMessage("connecting", "Connecting…", "Talking to your teacher's phone.");
+    showMessage("connecting", T("connectingH"), T("talking"));
     lastOk = Date.now();
     loop();
   }
 
+  // ---------------------------------------------------------------- pictures
+  function picture(src) {
+    var box = el("div", "pic");
+    var msg = el("div", "msg", T("picLoading"));
+    box.appendChild(msg);
+    function tryLoad() {
+      msg.textContent = T("picLoading");
+      msg.style.display = "block";
+      box.onclick = null;
+      var img = new Image();
+      img.alt = "";
+      img.draggable = false;
+      img.onload = function () {
+        msg.style.display = "none";
+        box.appendChild(img);
+        box.appendChild(el("div", "hint", T("picHint")));
+        box.onclick = function () { openViewer(src); };
+      };
+      img.onerror = function () {
+        msg.textContent = T("picFail");
+        box.onclick = tryLoad;
+      };
+      img.src = src;
+    }
+    tryLoad();
+    return box;
+  }
+  function openViewer(src) {
+    modalOpen = true;
+    $("vImg").src = src;
+    $("viewer").style.display = "flex";
+  }
+  $("vClose").onclick = function () { $("viewer").style.display = "none"; modalOpen = false; };
+  $("viewer").onclick = function (e) { if (e.target === $("viewer")) { $("viewer").style.display = "none"; modalOpen = false; } };
+
+  // ---------------------------------------------------------------- questions
   function buildQuestions(r) {
     examData = r;
     var qs = r.questions || [];
@@ -191,16 +321,16 @@
     m.innerHTML = "";
     qs.forEach(function (q, i) {
       var c = el("div", "card");
-      c.appendChild(el("div", "qn", "Question " + (q.n || i + 1) + " of " + total));
+      c.appendChild(el("div", "qn", T("qOf", q.n || i + 1, total)));
       var qt = el("div", "qt", q.text);
       qt.setAttribute("data-g", "1");
       qt.setAttribute("dir", "auto");
       c.appendChild(qt);
+      if (q.img) c.appendChild(picture(q.img));
       var savedOid = saved.hasOwnProperty(String(q.qid)) ? saved[String(q.qid)] : -1;
       if (pendingAnswers.hasOwnProperty(String(q.qid))) savedOid = pendingAnswers[String(q.qid)];
       (q.options || []).forEach(function (o, j) {
         var lab = el("label", "opt");
-        lab.setAttribute("dir", "auto");
         var rb = el("input");
         rb.type = "radio";
         rb.name = "q" + q.qid;
@@ -213,15 +343,16 @@
           lab.className = "opt sel";
           onAnswer(q.qid, o.oid);
         };
-        var span = el("span", null, String.fromCharCode(65 + j) + ")  " + o.text);
+        var span = el("span", null, letter(j) + ")  " + o.text);
         span.setAttribute("data-g", "1");
+        span.setAttribute("dir", "auto");
         lab.appendChild(rb);
         lab.appendChild(span);
         c.appendChild(lab);
       });
       m.appendChild(c);
     });
-    var sb = el("button", "btn green", submitRequested ? "Submitting…" : "Submit exam");
+    var sb = el("button", "btn green", submitRequested ? T("submitting") : T("submit"));
     sb.id = "submitBtn";
     sb.disabled = submitRequested;
     sb.onclick = confirmSubmit;
@@ -231,7 +362,7 @@
 
   function updateProgress() {
     var n = Object.keys(chosen).length;
-    $("prog").textContent = total > 0 ? ("Answered " + n + " of " + total) : "";
+    $("prog").textContent = total > 0 ? T("answered", n, total) : "";
   }
 
   // ---------------------------------------------------------------- answers & submit
@@ -246,9 +377,7 @@
   function confirmSubmit() {
     if (submitRequested) return;
     var un = total - Object.keys(chosen).length;
-    $("modalText").textContent = un > 0
-      ? "You have " + un + " unanswered question(s). After submitting you can't change your answers."
-      : "All questions answered. After submitting you can't change your answers.";
+    $("modalText").textContent = un > 0 ? T("mUn", un) : T("mAll");
     modalOpen = true;
     $("modal").style.display = "flex";
   }
@@ -258,9 +387,9 @@
   function requestSubmit(auto) {
     if (submitRequested || terminal) return;
     submitRequested = true;
-    if (auto) report("auto_submit", "Time over — answers submitted automatically", "info");
+    if (auto) report("auto_submit", "info");
     var sb = $("submitBtn");
-    if (sb) { sb.disabled = true; sb.textContent = "Submitting…"; }
+    if (sb) { sb.disabled = true; sb.textContent = T("submitting"); }
     wake();
   }
 
@@ -302,28 +431,23 @@
       if (r.code === "UNKNOWN") {
         endSession(null, null);
         save("oe_sid", null);
-        showJoin("Your teacher's exam session was closed or restarted. Join again to continue.", true);
+        showJoin(T("sessionGone"), true);
       }
       return;
     }
     state = r.state;
-    if (r.removed) { endSession("Removed from the exam", "Your teacher removed you from this exam."); return; }
+    if (r.removed) { endSession(T("removedH"), T("removedP")); return; }
     if (r.submitted) {
-      endSession("✅ Answers submitted",
-        (r.showScore && r.score !== undefined) ? ("Your score: " + r.score + " / " + r.total) : "Your teacher has received your answers.");
+      endSession(T("submittedH"), (r.showScore && r.score !== undefined) ? T("score", r.score, r.total) : T("received"));
       return;
     }
-    if (state === "ENDED") { endSession("The exam has ended", "Your saved answers were sent to your teacher."); return; }
-    if (state === "WAITING") {
-      showMessage("waiting", "You're in, " + studentName + " 👋",
-        "Wait here — the questions will appear by themselves when your teacher starts the exam.\n\nDon't leave this page, don't switch apps, and keep the screen on.");
-      return;
-    }
+    if (state === "ENDED") { endSession(T("endedH"), T("endedP")); return; }
+    if (state === "WAITING") { showMessage("waiting", T("waitingH", studentName), T("waitingP")); return; }
     if (state === "RUNNING") {
       endAt = Date.now() + (r.remaining || 0) * 1000;
       startMonitoring();
       if (!examLoaded) {
-        if (mode !== "loading" && mode !== "questions") showMessage("loading", "Loading questions…", "");
+        if (mode !== "loading" && mode !== "questions") showMessage("loading", T("loading"), "");
         if (!loadingExam) loadExam();
       }
       $("overlay").style.display = r.locked ? "flex" : "none";
@@ -345,6 +469,7 @@
     clearTimeout(syncTimer);
     $("overlay").style.display = "none";
     $("modal").style.display = "none";
+    $("viewer").style.display = "none";
     $("banner").style.display = "none";
     $("timer").textContent = "";
     save("oe_sid", null);
@@ -355,15 +480,16 @@
   }
 
   // ---------------------------------------------------------------- cheating detection
-  function report(type, text, severity) {
-    pendingEvents.push({ type: type, text: text, severity: severity });
+  // The teacher's phone writes each alert in the exam language from its "type".
+  function report(type, severity, secs) {
+    pendingEvents.push({ type: type, severity: severity, secs: secs || 0, extra: "web" });
     if (pendingEvents.length > 200) pendingEvents.shift();
     wake();
   }
 
   // Sends right away, even while the page is being hidden (Safari pauses pages in the background).
-  function reportNow(type, text, severity) {
-    var ev = { type: type, text: text, severity: severity };
+  function reportNow(type, severity) {
+    var ev = { type: type, severity: severity, secs: 0, extra: "web" };
     var sent = false;
     try {
       if (navigator.sendBeacon && sid) {
@@ -371,13 +497,13 @@
         sent = navigator.sendBeacon("/sync", blob);
       }
     } catch (e) { sent = false; }
-    if (!sent) report(type, text, severity);
+    if (!sent) report(type, severity);
   }
 
   function startMonitoring() {
     if (monitoring || terminal) return;
     monitoring = true;
-    report("start", "Started the exam (iPhone / web browser)", "info");
+    report("start", "info");
   }
 
   document.addEventListener("visibilitychange", function () {
@@ -385,18 +511,18 @@
     if (document.hidden) {
       hiddenAt = Date.now();
       blurAt = 0;
-      reportNow("left_app", "Left the exam page (home screen, another app or another Safari tab)", "violation");
+      reportNow("left_app", "violation");
     } else if (hiddenAt) {
       var s = Math.round((Date.now() - hiddenAt) / 1000);
       hiddenAt = 0;
-      report("returned", "Came back to the exam after " + s + " seconds", "info");
+      report("returned", "info", s);
     }
   });
 
   window.addEventListener("blur", function () {
     if (!monitoring || modalOpen || document.hidden) return;
     blurAt = Date.now();
-    report("covered", "Exam page lost focus (notifications, Control Center, Siri or a pop-up)", "warning");
+    report("covered", "warning");
   });
 
   window.addEventListener("focus", function () {
@@ -404,15 +530,15 @@
     var s = Math.round((Date.now() - blurAt) / 1000);
     blurAt = 0;
     if (!monitoring) return;
-    if (s >= 5) report("covered_long", "Exam page was covered for " + s + " seconds", "violation");
-    else report("back", "Back on the exam after " + s + " s", "info");
+    if (s >= 5) report("covered_long", "violation", s);
+    else report("back", "info", s);
   });
 
   ["copy", "cut", "contextmenu", "selectstart", "dragstart"].forEach(function (t) {
     document.addEventListener(t, function (e) {
       if (e.target && e.target.tagName === "INPUT") return;
       e.preventDefault();
-      if (monitoring && (t === "copy" || t === "cut")) report("copy", "Tried to copy exam text", "warning");
+      if (monitoring && (t === "copy" || t === "cut")) report("copy", "warning");
     }, true);
   });
 
@@ -424,16 +550,19 @@
     }
     return false;
   }
+  function translateCaught() {
+    var now = Date.now();
+    if (now - lastTranslateReport > 10000) {
+      lastTranslateReport = now;
+      report("translate", "violation");
+    }
+  }
   if (typeof MutationObserver !== "undefined") {
     new MutationObserver(function (records) {
       if (mode !== "questions" || !monitoring) return;
       for (var i = 0; i < records.length; i++) {
         if (guarded(records[i].target)) {
-          var now = Date.now();
-          if (now - lastTranslateReport > 10000) {
-            lastTranslateReport = now;
-            report("translate", "Tried to translate the exam (page text was changed)", "violation");
-          }
+          translateCaught();
           var y = window.scrollY;
           if (examData) { buildQuestions(examData); window.scrollTo(0, y); }
           return;
@@ -442,12 +571,10 @@
     }).observe($("main"), { subtree: true, childList: true, characterData: true });
     new MutationObserver(function () {
       var h = document.documentElement;
-      if (monitoring && (h.className.indexOf("translated") >= 0 || (h.lang && h.lang !== "en"))) {
-        var now = Date.now();
-        if (now - lastTranslateReport > 10000) {
-          lastTranslateReport = now;
-          report("translate", "Turned on page translation", "violation");
-        }
+      if (!monitoring) return;
+      if (h.className.indexOf("translated") >= 0 || h.getAttribute("lang") !== lang) {
+        translateCaught();
+        h.setAttribute("lang", lang);
       }
     }).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "lang"] });
   }
@@ -465,9 +592,14 @@
   }, 1000);
 
   // ---------------------------------------------------------------- start
-  var savedName = load("oe_name"), savedSid = load("oe_sid");
-  if (savedName && savedSid) join(savedName, null, null);   // page was reloaded mid-exam: rejoin
-  else showJoin("", false);
+  function boot(examLang) {
+    var chosenLang = load("oe_lang");
+    setLang(chosenLang || examLang || "en", false);
+    var savedName = load("oe_name"), savedSid = load("oe_sid");
+    if (savedName && savedSid) join(savedName, null, null);   // page was reloaded mid-exam: rejoin
+    else showJoin("", false);
+  }
+  api("/ping", {}, 4000).then(function (r) { boot(r && r.lang); }, function () { boot(null); });
 })();
 </script>
 </body>

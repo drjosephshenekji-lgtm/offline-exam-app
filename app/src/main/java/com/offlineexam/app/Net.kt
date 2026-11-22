@@ -51,6 +51,21 @@ object Net {
         }
     }
 
+    /** Downloads a file (e.g. a question picture) from the teacher's phone. */
+    @Throws(IOException::class)
+    fun getBytes(addr: String, path: String, timeoutMs: Int = 15000): ByteArray {
+        val conn = URL("http://$addr$path").openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.setRequestProperty("Connection", "close")
+            if (conn.responseCode !in 200..299) throw IOException("HTTP ${conn.responseCode}")
+            return conn.inputStream.use { it.readBytes() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     /**
      * A hotspot/router with no internet makes Android send traffic over mobile data instead.
      * Binding the app to the Wi-Fi network makes sure we always talk to the teacher over Wi-Fi.

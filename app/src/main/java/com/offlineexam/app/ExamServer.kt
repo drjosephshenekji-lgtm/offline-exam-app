@@ -3,8 +3,10 @@ package com.offlineexam.app
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -43,6 +45,7 @@ class StudentRec(
     var warnings = 0
 }
 
+/** status is one of: Removed, Submitted, Offline, Paused, Waiting, Answering */
 class StudentView(
     val id: String,
     val name: String,
@@ -70,11 +73,16 @@ class ServerInfo(
 /**
  * A tiny HTTP server that runs on the teacher's phone.
  * Students' phones talk to it over the hotspot / router Wi-Fi. No internet is used.
+ *
+ *  GET  /            exam page for iPhone / web browsers (assets/exam.html)
+ *  GET  /img/<name>  question pictures
+ *  POST /ping /join /sync /submit /exam   JSON API used by the app and the web page
  */
 object ExamServer {
     const val PORT = 8080
     private const val GRACE_MS = 10_000L      // extra time to receive auto-submitted answers
     private const val OFFLINE_MS = 8_000L     // no contact for this long = "Offline"
+    private val safeName = Regex("^[A-Za-z0-9_.\\-]{1,100}$")
 
     private val lock = Any()
     private var config: ExamConfig? = null
@@ -86,10 +94,12 @@ object ExamServer {
     private var alertSeq = 0
     private var violationSeq = 0
 
-    @Volatile private var serverSocket: ServerSocket? = null
     /** The Safari / web-browser exam page (loaded from assets/exam.html). */
     @Volatile var webPage: ByteArray? = null
+    /** Folder holding the question pictures. */
+    @Volatile var imagesDir: File? = null
 
+    @Volatile private var serverSocket: ServerSocket? = null
     @Volatile var running = false
         private set
     private val pool = Executors.newCachedThreadPool()
@@ -133,6 +143,56 @@ object ExamServer {
         serverSocket = null
     }
 
+    // ---------------------------------------------------------------- texts in the exam language
+
+    private fun ar(): Boolean = config?.lang == "ar"
+    private fun tr(en: String, arText: String): String = if (ar()) arText else en
+
+    /** Turns an event sent by a student's phone into a readable sentence in the exam language. */
+    private fun describe(type: String, secs: Long, extra: String, fallback: String): String {
+        val web = extra == "web"
+        return when (type) {
+            "left_app" -> if (web) tr(
+                "Left the exam page (home screen, another app or another tab)",
+                "خرج من صفحة الامتحان (الشاشة الرئيسية أو تطبيق أو تبويب آخر)"
+            ) else tr(
+                "Left the exam app (home, recent apps or another app)",
+                "خرج من تطبيق الامتحان (الشاشة الرئيسية أو تطبيق آخر)"
+            )
+            "returned" -> tr("Came back to the exam after $secs seconds", "عاد إلى الامتحان بعد $secs ثانية")
+            "covered" -> if (web) tr(
+                "Exam page lost focus (notifications, Control Center, Siri or a pop-up)",
+                "فقدت صفحة الامتحان التركيز (إشعارات أو مركز التحكم أو Siri أو نافذة منبثقة)"
+            ) else tr(
+                "Exam screen covered (Gemini/assistant, notifications, a pop-up or a floating app)",
+                "تمت تغطية شاشة الامتحان (Gemini أو المساعد أو الإشعارات أو نافذة عائمة)"
+            )
+            "covered_long" -> tr("Exam screen was covered for $secs seconds", "بقيت شاشة الامتحان مغطاة لمدة $secs ثانية")
+            "back" -> tr("Back on the exam after $secs s", "عاد إلى الامتحان بعد $secs ث")
+            "screenshot" -> tr("Tried to take a screenshot", "حاول التقاط صورة للشاشة")
+            "unpinned" -> tr("Unpinned the exam screen", "ألغى تثبيت شاشة الامتحان")
+            "split" -> tr("Opened split screen or a floating window", "فتح تقسيم الشاشة أو نافذة عائمة")
+            "screen_off" -> tr("Turned the screen off", "أطفأ الشاشة")
+            "screen_readers" -> tr("Screen-reading apps are turned on: $extra", "تطبيقات قراءة الشاشة مفعّلة: $extra")
+            "start" -> if (web) tr("Started the exam (iPhone / web browser)", "بدأ الامتحان (آيفون / متصفح)")
+                else tr("Started the exam", "بدأ الامتحان")
+            "auto_submit" -> tr("Time over — answers submitted automatically", "انتهى الوقت — أُرسلت الإجابات تلقائيًا")
+            "copy" -> tr("Tried to copy exam text", "حاول نسخ نص الامتحان")
+            "translate" -> tr("Tried to translate the exam", "حاول ترجمة الامتحان")
+            else -> fallback.ifBlank { type }
+        }
+    }
+
+    fun statusText(status: String, arabic: Boolean): String = if (!arabic) status else when (status) {
+        "Removed" -> "مُستبعد"
+        "Submitted" -> "سلّم"
+        "Offline" -> "غير متصل"
+        "Paused" -> "موقوف"
+        "Waiting" -> "بانتظار البدء"
+        "Answering" -> "يجيب"
+        else -> status
+    }
+
     // ---------------------------------------------------------------- teacher actions
 
     fun startExam() {
@@ -146,7 +206,10 @@ object ExamServer {
 
     fun endExam() {
         synchronized(lock) {
-            if (state == ExamState.RUNNING) endLocked("Exam ended by the teacher — saved answers submitted")
+            if (state == ExamState.RUNNING) endLocked(tr(
+                "Exam ended by the teacher — saved answers submitted",
+                "أنهى المعلم الامتحان — أُرسلت الإجابات المحفوظة"
+            ))
         }
     }
 
@@ -160,7 +223,7 @@ object ExamServer {
         synchronized(lock) {
             val s = students[id] ?: return
             s.locked = false
-            s.events.add(EventRec(System.currentTimeMillis(), "unlock", "info", "Unlocked by the teacher"))
+            s.events.add(EventRec(System.currentTimeMillis(), "unlock", "info", tr("Unlocked by the teacher", "فتح المعلم الامتحان")))
         }
     }
 
@@ -169,7 +232,7 @@ object ExamServer {
             val s = students[id] ?: return
             s.removed = true
             s.locked = false
-            s.events.add(EventRec(System.currentTimeMillis(), "removed", "info", "Removed by the teacher"))
+            s.events.add(EventRec(System.currentTimeMillis(), "removed", "info", tr("Removed by the teacher", "استبعده المعلم")))
         }
     }
 
@@ -202,15 +265,19 @@ object ExamServer {
 
     fun buildCsv(): String = synchronized(lock) {
         val cfg = config ?: return@synchronized ""
+        val arabic = cfg.lang == "ar"
         val now = System.currentTimeMillis()
         val fmt = SimpleDateFormat("HH:mm:ss", Locale.US)
         val total = cfg.questions.size
         val sb = StringBuilder()
-        val header = mutableListOf(
+        val header = if (arabic) mutableListOf(
+            "الاسم", "العلامة", "من", "النسبة", "الحالة", "وقت التسليم",
+            "مخالفات", "تحذيرات", "التنبيهات", "الجهاز"
+        ) else mutableListOf(
             "Name", "Score", "Total", "Percent", "Status", "Submitted at",
-            "Violations", "Warnings", "Alerts"
+            "Violations", "Warnings", "Alerts", "Device"
         )
-        for (i in 0 until total) header.add("Q${i + 1}")
+        for (i in 0 until total) header.add(if (arabic) "س${i + 1}" else "Q${i + 1}")
         sb.append(header.joinToString(",") { csv(it) }).append("\r\n")
 
         for (s in students.values) {
@@ -220,26 +287,27 @@ object ExamServer {
                 sc.toString(),
                 total.toString(),
                 if (total > 0) "${(sc * 100.0 / total).roundToInt()}%" else "",
-                statusLabel(s, now),
+                statusText(statusLabel(s, now), arabic),
                 if (s.submittedAt > 0) fmt.format(Date(s.submittedAt)) else "",
                 s.violations.toString(),
                 s.warnings.toString(),
                 s.events.filter { it.severity != "info" }
-                    .joinToString(" | ") { "${fmt.format(Date(it.time))} ${it.text}" }
+                    .joinToString(" | ") { "${fmt.format(Date(it.time))} ${it.text}" },
+                if (s.web) (if (arabic) "آيفون/متصفح" else "iPhone/browser") else "Android"
             )
             for (i in 0 until total) {
                 val a = s.answers[i]
                 row.add(
                     if (a == null) "" else {
-                        val letter = ('A' + a).toString()
+                        val letter = Tr.letter(a, arabic)
                         if (a == cfg.questions[i].correct) "$letter ✓" else letter
                     }
                 )
             }
             sb.append(row.joinToString(",") { csv(it) }).append("\r\n")
         }
-        val key = mutableListOf("ANSWER KEY", "", "", "", "", "", "", "", "")
-        for (q in cfg.questions) key.add(('A' + q.correct).toString())
+        val key = mutableListOf(if (arabic) "مفتاح الإجابات" else "ANSWER KEY", "", "", "", "", "", "", "", "", "")
+        for (q in cfg.questions) key.add(Tr.letter(q.correct, arabic))
         sb.append(key.joinToString(",") { csv(it) }).append("\r\n")
         sb.toString()
     }
@@ -254,7 +322,7 @@ object ExamServer {
 
     private fun tickLocked() {
         if (state == ExamState.RUNNING && System.currentTimeMillis() >= endAt + GRACE_MS) {
-            endLocked("Time over — saved answers submitted automatically")
+            endLocked(tr("Time over — saved answers submitted automatically", "انتهى الوقت — أُرسلت الإجابات المحفوظة تلقائيًا"))
         }
     }
 
@@ -328,7 +396,9 @@ object ExamServer {
         if (events == null) return
         for (i in 0 until events.length()) {
             val e = events.optJSONObject(i) ?: continue
-            addEvent(s, e.optString("type"), e.optString("severity", "info"), e.optString("text"))
+            val type = e.optString("type")
+            val text = describe(type, e.optLong("secs", 0), e.optString("extra"), e.optString("text"))
+            addEvent(s, type, e.optString("severity", "info"), text)
         }
     }
 
@@ -347,6 +417,7 @@ object ExamServer {
             .put("title", cfg?.title ?: "")
             .put("total", cfg?.questions?.size ?: 0)
             .put("showScore", cfg?.showScore ?: false)
+            .put("lang", cfg?.lang ?: "en")
         if (s.submitted && cfg?.showScore == true) o.put("score", score(s))
         return o
     }
@@ -356,7 +427,7 @@ object ExamServer {
     private fun route(path: String, body: JSONObject): JSONObject = synchronized(lock) {
         tickLocked()
         when (path) {
-            "/ping" -> ok().put("title", config?.title ?: "")
+            "/ping" -> ok().put("title", config?.title ?: "").put("lang", config?.lang ?: "en")
             "/join" -> join(body)
             "/sync" -> sync(body, submit = false)
             "/submit" -> sync(body, submit = true)
@@ -366,28 +437,29 @@ object ExamServer {
     }
 
     private fun join(body: JSONObject): JSONObject {
-        val cfg = config ?: return err("No exam is running")
+        val cfg = config ?: return err(tr("No exam is running", "لا يوجد امتحان مفتوح"))
         val name = body.optString("name").trim().take(60)
         val device = body.optString("device").trim().take(80)
-        if (name.isEmpty()) return err("Please enter your name")
-        if (state == ExamState.ENDED) return err("This exam has already ended")
+        val web = body.optString("client") == "web"
+        if (name.isEmpty()) return err(tr("Please enter your name", "اكتب اسمك"))
+        if (state == ExamState.ENDED) return err(tr("This exam has already ended", "انتهى هذا الامتحان"))
 
         val existingId = if (device.isNotEmpty()) byDevice[device] else null
         val existing = if (existingId != null) students[existingId] else null
         if (existing != null) {
-            if (existing.removed) return err("Your teacher removed you from this exam")
-            if (existing.submitted) return err("You already submitted this exam")
+            if (existing.removed) return err(tr("Your teacher removed you from this exam", "استبعدك المعلم من هذا الامتحان"))
+            if (existing.submitted) return err(tr("You already submitted this exam", "لقد سلّمت هذا الامتحان مسبقًا"))
             existing.name = name
-            if (body.optString("client") == "web") existing.web = true
+            if (web) existing.web = true
             existing.lastSeen = System.currentTimeMillis()
             addEvent(
                 existing, "rejoin",
                 if (state == ExamState.RUNNING) "warning" else "info",
-                "Rejoined the exam (app was closed or restarted)"
+                tr("Rejoined the exam (app or page was closed or reloaded)", "عاد للانضمام (أُغلق التطبيق أو أُعيد تحميل الصفحة)")
             )
-            return ok().put("id", existing.id).put("title", cfg.title)
+            return ok().put("id", existing.id).put("title", cfg.title).put("lang", cfg.lang)
         }
-        if (students.size >= 300) return err("Too many students in this session")
+        if (students.size >= 300) return err(tr("Too many students in this session", "عدد الطلاب في هذه الجلسة كبير جدًا"))
 
         val n = cfg.questions.size
         val qOrder = (0 until n).toMutableList()
@@ -400,22 +472,23 @@ object ExamServer {
         }
         val id = UUID.randomUUID().toString().replace("-", "").take(12)
         val s = StudentRec(id, name, device, qOrder, optOrder)
-        s.web = body.optString("client") == "web"
+        s.web = web
         val duplicate = students.values.any { !it.removed && it.name.equals(name, ignoreCase = true) }
         students[id] = s
         if (device.isNotEmpty()) byDevice[device] = id
         if (duplicate) {
-            addEvent(s, "duplicate_name", "warning", "Another phone already joined with this name")
+            addEvent(s, "duplicate_name", "warning", tr("Another phone already joined with this name", "انضم هاتف آخر بنفس الاسم"))
         } else {
-            addEvent(s, "join", "info", "Joined")
+            addEvent(s, "join", "info", tr("Joined", "انضم"))
         }
-        return ok().put("id", id).put("title", cfg.title)
+        return ok().put("id", id).put("title", cfg.title).put("lang", cfg.lang)
     }
 
     private fun sync(body: JSONObject, submit: Boolean): JSONObject {
         val s = students[body.optString("id")] ?: return unknown()
         s.lastSeen = System.currentTimeMillis()
         s.pinned = body.optBoolean("pinned", false)
+        if (body.optString("client") == "web") s.web = true
         if (s.removed) return statusOf(s)
         applyEvents(s, body.optJSONArray("events"))
         applyAnswers(s, body.optJSONObject("answers"))
@@ -424,9 +497,10 @@ object ExamServer {
             s.submittedAt = System.currentTimeMillis()
             s.locked = false
             val total = config?.questions?.size ?: 0
-            s.events.add(
-                EventRec(s.submittedAt, "submit", "info", "Submitted (${s.answers.size}/$total answered)")
-            )
+            s.events.add(EventRec(
+                s.submittedAt, "submit", "info",
+                tr("Submitted (${s.answers.size}/$total answered)", "سلّم (أجاب عن ${s.answers.size} من $total)")
+            ))
         }
         return statusOf(s)
     }
@@ -435,7 +509,7 @@ object ExamServer {
         val s = students[body.optString("id")] ?: return unknown()
         val cfg = config ?: return err("No exam")
         if (s.removed) return err("Removed")
-        if (state != ExamState.RUNNING) return err("The exam is not open")
+        if (state != ExamState.RUNNING) return err(tr("The exam is not open", "الامتحان غير مفتوح"))
         val arr = JSONArray()
         for ((k, qi) in s.qOrder.withIndex()) {
             val q = cfg.questions[qi]
@@ -443,16 +517,51 @@ object ExamServer {
             for (oi in s.optOrder[qi] ?: q.options.indices.toList()) {
                 opts.put(JSONObject().put("oid", oi).put("text", q.options[oi]))
             }
-            arr.put(
-                JSONObject().put("qid", qi).put("n", k + 1).put("text", q.text).put("options", opts)
-            )
+            val qo = JSONObject().put("qid", qi).put("n", k + 1).put("text", q.text).put("options", opts)
+            if (q.image != null) qo.put("img", "/img/" + q.image)
+            arr.put(qo)
         }
         val ans = JSONObject()
         for ((k, v) in s.answers) ans.put(k.toString(), v)
-        return ok().put("title", cfg.title).put("questions", arr).put("answers", ans)
+        return ok().put("title", cfg.title).put("questions", arr).put("answers", ans).put("lang", cfg.lang)
     }
 
     // ---------------------------------------------------------------- raw HTTP
+
+    private fun writeResponse(out: OutputStream, status: String, type: String, bytes: ByteArray, cache: String) {
+        val head = "HTTP/1.1 $status\r\n" +
+            "Content-Type: $type\r\n" +
+            "Content-Length: ${bytes.size}\r\n" +
+            "Cache-Control: $cache\r\n" +
+            "Access-Control-Allow-Origin: *\r\n" +
+            "Connection: close\r\n\r\n"
+        out.write(head.toByteArray(StandardCharsets.ISO_8859_1))
+        out.write(bytes)
+        out.flush()
+    }
+
+    private fun serveGet(path: String, out: OutputStream) {
+        if (path == "/" || path == "/index.html" || path == "/exam") {
+            val page = webPage
+            if (page != null) {
+                writeResponse(out, "200 OK", "text/html; charset=utf-8", page, "no-store")
+                return
+            }
+        }
+        if (path.startsWith("/img/")) {
+            val name = path.removePrefix("/img/")
+            val dir = imagesDir
+            if (dir != null && safeName.matches(name)) {
+                val f = File(dir, name)
+                if (f.isFile) {
+                    val type = if (name.endsWith(".png", ignoreCase = true)) "image/png" else "image/jpeg"
+                    writeResponse(out, "200 OK", type, f.readBytes(), "max-age=3600")
+                    return
+                }
+            }
+        }
+        writeResponse(out, "404 Not Found", "text/plain; charset=utf-8", "Not found".toByteArray(), "no-store")
+    }
 
     private fun handle(socket: Socket) {
         try {
@@ -484,18 +593,7 @@ object ExamServer {
                 val bodyText = String(bodyBytes, 0, off, StandardCharsets.UTF_8)
                 val path = target.substringBefore('?')
                 if (method == "GET" && path != "/ping") {
-                    val page = webPage
-                    val isPage = path == "/" || path == "/index.html" || path == "/exam"
-                    val bytes = if (isPage && page != null) page else "Not found".toByteArray(StandardCharsets.UTF_8)
-                    val head = (if (isPage && page != null) "HTTP/1.1 200 OK\r\n" else "HTTP/1.1 404 Not Found\r\n") +
-                        "Content-Type: " + (if (isPage) "text/html" else "text/plain") + "; charset=utf-8\r\n" +
-                        "Content-Length: ${bytes.size}\r\n" +
-                        "Cache-Control: no-store\r\n" +
-                        "Connection: close\r\n\r\n"
-                    val out = s.getOutputStream()
-                    out.write(head.toByteArray(StandardCharsets.ISO_8859_1))
-                    out.write(bytes)
-                    out.flush()
+                    serveGet(path, s.getOutputStream())
                     return
                 }
                 val body = try {
@@ -503,7 +601,6 @@ object ExamServer {
                 } catch (e: Exception) {
                     JSONObject()
                 }
-                // Allow ?id=... in the URL as well (handy for testing in a browser)
                 val query = target.substringAfter('?', "")
                 if (query.isNotEmpty()) {
                     for (pair in query.split('&')) {
@@ -517,16 +614,10 @@ object ExamServer {
                 } catch (e: Exception) {
                     err(e.message ?: "Server error")
                 }
-                val bytes = response.toString().toByteArray(StandardCharsets.UTF_8)
-                val out = s.getOutputStream()
-                val head = "HTTP/1.1 200 OK\r\n" +
-                    "Content-Type: application/json; charset=utf-8\r\n" +
-                    "Content-Length: ${bytes.size}\r\n" +
-                    "Connection: close\r\n" +
-                    "Access-Control-Allow-Origin: *\r\n\r\n"
-                out.write(head.toByteArray(StandardCharsets.ISO_8859_1))
-                out.write(bytes)
-                out.flush()
+                writeResponse(
+                    s.getOutputStream(), "200 OK", "application/json; charset=utf-8",
+                    response.toString().toByteArray(StandardCharsets.UTF_8), "no-store"
+                )
             }
         } catch (ignored: Exception) {
         }

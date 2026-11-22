@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -18,6 +20,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -107,8 +110,9 @@ class StudentExamActivity : AppCompatActivity() {
             finish()
             return
         }
-        val t = intent.getStringExtra("title")
-        title = if (t.isNullOrBlank()) "Exam" else t
+        Lang.init(this)
+        val examTitle = intent.getStringExtra("title")
+        title = if (examTitle.isNullOrBlank()) t("Exam", "الامتحان") else examTitle
 
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= 31) {
@@ -118,11 +122,11 @@ class StudentExamActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (terminal) finish() else toast("You can't leave until you submit the exam.")
+                if (terminal) finish() else toast(t("You can't leave until you submit the exam.", "لا يمكنك الخروج قبل تسليم الامتحان."))
             }
         })
 
-        showMessage("connecting", "Connecting…", "Talking to your teacher's phone.")
+        showMessage("connecting", t("Connecting…", "جارٍ الاتصال…"), t("Talking to your teacher's phone.", "جارٍ التواصل مع هاتف المعلم."))
         thread(name = "exam-sync") { syncLoop() }
         ui.post(ticker)
     }
@@ -156,7 +160,10 @@ class StudentExamActivity : AppCompatActivity() {
         main.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         banner = label(
-            "⚠ Lost connection to the teacher. Stay in this app — your answers are kept and will be sent automatically.",
+            t(
+                "⚠ Lost connection to the teacher. Stay in this app — your answers are kept and will be sent automatically.",
+                "⚠ انقطع الاتصال بالمعلم. ابقَ في التطبيق — إجاباتك محفوظة وستُرسل تلقائيًا."
+            ),
             14f, Color.WHITE
         )
         banner.setBackgroundColor(C.ORANGE)
@@ -180,12 +187,16 @@ class StudentExamActivity : AppCompatActivity() {
         val icon = label("⏸", 60f, C.RED)
         icon.gravity = Gravity.CENTER
         overlay.add(icon, 0)
-        val h = label("Your exam is paused", 24f, C.RED, bold = true)
+        val h = label(t("Your exam is paused", "امتحانك موقوف"), 24f, C.RED, bold = true)
         h.gravity = Gravity.CENTER
         overlay.add(h, 8)
         val b = label(
-            "Your teacher was alerted that you left the exam, covered it or tried to take a screenshot.\n\n" +
-                "Raise your hand. Only your teacher can unlock your exam.",
+            t(
+                "Your teacher was alerted that you left the exam, covered it or tried to take a screenshot.\n\n" +
+                    "Raise your hand. Only your teacher can unlock your exam.",
+                "وصل تنبيه إلى المعلم بأنك خرجت من الامتحان أو غطّيته أو حاولت التقاط صورة للشاشة.\n\n" +
+                    "ارفع يدك. المعلم وحده يستطيع فتح امتحانك."
+            ),
             16f, C.TEXT
         )
         b.gravity = Gravity.CENTER
@@ -198,6 +209,7 @@ class StudentExamActivity : AppCompatActivity() {
             try { root.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES) } catch (e: Exception) { }
         }
         setContentView(root)
+        Lang.apply(this)
     }
 
     private fun showMessage(key: String, heading: String, body: String, actionText: String? = null, action: (() -> Unit)? = null) {
@@ -225,8 +237,10 @@ class StudentExamActivity : AppCompatActivity() {
             val q = qs.getJSONObject(i)
             val qid = q.getInt("qid")
             val c = card()
-            c.add(label("Question ${q.optInt("n", i + 1)} of $totalQuestions", 13f, C.GRAY, bold = true), 0)
+            c.add(label(t("Question ${q.optInt("n", i + 1)} of $totalQuestions", "السؤال ${q.optInt("n", i + 1)} من $totalQuestions"), 13f, C.GRAY, bold = true), 0)
             c.add(label(q.optString("text"), 18f, C.TEXT), 6)
+            val imgPath = q.optString("img")
+            if (imgPath.isNotEmpty()) c.add(pictureView(imgPath), 10)
 
             val group = RadioGroup(this)
             group.orientation = RadioGroup.VERTICAL
@@ -237,7 +251,7 @@ class StudentExamActivity : AppCompatActivity() {
                 val oid = o.getInt("oid")
                 val rb = RadioButton(this)
                 rb.id = View.generateViewId()
-                rb.text = "${'A' + j})  ${o.optString("text")}"
+                rb.text = "${Tr.letter(j)})  ${o.optString("text")}"
                 rb.textSize = 17f
                 rb.setTextColor(C.TEXT)
                 rb.setPadding(dp(6), dp(10), dp(6), dp(10))
@@ -254,18 +268,84 @@ class StudentExamActivity : AppCompatActivity() {
             content.add(c, 12)
         }
 
-        val sb = button("Submit exam", C.GREEN) { confirmSubmit() }
+        val sb = button(t("Submit exam", "تسليم الامتحان"), C.GREEN) { confirmSubmit() }
         submitButton = sb
         content.add(sb, 24)
         if (submitRequested) {
             sb.isEnabled = false
-            sb.text = "Submitting…"
+            sb.text = t("Submitting…", "جارٍ التسليم…")
         }
         updateProgress()
     }
 
+    // ------------------------------------------------------------------ question pictures
+
+    private val pictures = HashMap<String, Bitmap>()
+
+    private fun pictureView(path: String): View {
+        val box = FrameLayout(this)
+        box.background = rounded(Color.parseColor("#F9FAFB"), 10, C.LINE)
+        val img = ImageView(this)
+        img.adjustViewBounds = true
+        img.maxHeight = dp(300)
+        img.scaleType = ImageView.ScaleType.FIT_CENTER
+        val msg = label(t("Loading picture…", "جارٍ تحميل الصورة…"), 14f, C.GRAY)
+        msg.gravity = Gravity.CENTER
+        msg.setPadding(dp(12), dp(24), dp(12), dp(24))
+        box.addView(msg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        box.addView(img, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val hint = label(t("🔍 Tap to enlarge", "🔍 اضغط للتكبير"), 12f, Color.WHITE)
+        hint.background = rounded(Color.parseColor("#99000000"), 8)
+        hint.setPadding(dp(8), dp(3), dp(8), dp(3))
+        hint.visibility = View.GONE
+        val hlp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        hlp.gravity = Gravity.BOTTOM or Gravity.END
+        hlp.setMargins(dp(6), dp(6), dp(6), dp(6))
+        box.addView(hint, hlp)
+
+        fun showBitmap(b: Bitmap) {
+            img.setImageBitmap(b)
+            msg.visibility = View.GONE
+            hint.visibility = View.VISIBLE
+            box.setOnClickListener {
+                ZoomImageView.show(this, b, secure = true,
+                    onShown = { dialogOpen = true },
+                    onClosed = {
+                        dialogOpen = false
+                        graceUntil = SystemClock.elapsedRealtime() + 1000
+                    })
+            }
+        }
+
+        fun load() {
+            msg.text = t("Loading picture…", "جارٍ تحميل الصورة…")
+            box.setOnClickListener(null)
+            thread {
+                val b = try {
+                    val bytes = Net.getBytes(addr, path)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                } catch (e: Exception) {
+                    null
+                }
+                ui.post {
+                    if (b != null) {
+                        pictures[path] = b
+                        showBitmap(b)
+                    } else {
+                        msg.text = t("Couldn't load the picture. Tap to try again.", "تعذّر تحميل الصورة. اضغط للمحاولة مجددًا.")
+                        box.setOnClickListener { load() }
+                    }
+                }
+            }
+        }
+
+        val cached = pictures[path]
+        if (cached != null) showBitmap(cached) else load()
+        return box
+    }
+
     private fun updateProgress() {
-        progressText.text = if (totalQuestions > 0) "Answered ${chosen.size} of $totalQuestions" else ""
+        progressText.text = if (totalQuestions > 0) t("Answered ${chosen.size} of $totalQuestions", "أجبت عن ${chosen.size} من $totalQuestions") else ""
     }
 
     // ------------------------------------------------------------------ answers & submit
@@ -283,13 +363,15 @@ class StudentExamActivity : AppCompatActivity() {
         val unanswered = totalQuestions - chosen.size
         dialogOpen = true
         AlertDialog.Builder(this)
-            .setTitle("Submit your exam?")
+            .setTitle(t("Submit your exam?", "تسليم الامتحان؟"))
             .setMessage(
-                if (unanswered > 0) "You have $unanswered unanswered question(s). After submitting you can't change your answers."
-                else "All questions answered. After submitting you can't change your answers."
+                if (unanswered > 0) t("You have $unanswered unanswered question(s). After submitting you can't change your answers.",
+                    "لديك $unanswered سؤال دون إجابة. بعد التسليم لا يمكنك تغيير إجاباتك.")
+                else t("All questions answered. After submitting you can't change your answers.",
+                    "أجبت عن كل الأسئلة. بعد التسليم لا يمكنك تغيير إجاباتك.")
             )
-            .setPositiveButton("Submit") { _, _ -> requestSubmit(false) }
-            .setNegativeButton("Go back", null)
+            .setPositiveButton(t("Submit", "تسليم")) { _, _ -> requestSubmit(false) }
+            .setNegativeButton(t("Go back", "رجوع"), null)
             .setOnDismissListener {
                 dialogOpen = false
                 graceUntil = SystemClock.elapsedRealtime() + 1000
@@ -302,7 +384,7 @@ class StudentExamActivity : AppCompatActivity() {
         submitRequested = true
         if (auto) report("auto_submit", "Time over — answers submitted automatically", "info")
         submitButton?.isEnabled = false
-        submitButton?.text = "Submitting…"
+        submitButton?.text = t("Submitting…", "جارٍ التسليم…")
         wakeQueue.offer(1)
     }
 
@@ -354,8 +436,8 @@ class StudentExamActivity : AppCompatActivity() {
         if (!r.optBoolean("ok")) {
             if (r.optString("code") == "UNKNOWN") {
                 endSession(
-                    "Session not found",
-                    "Your teacher's exam session was closed or restarted. Join again to continue.",
+                    t("Session not found", "الجلسة غير موجودة"),
+                    t("Your teacher's exam session was closed or restarted. Join again to continue.", "أُغلقت جلسة الامتحان أو أُعيد تشغيلها. انضم مجددًا للمتابعة."),
                     rejoin = true
                 )
             }
@@ -364,20 +446,24 @@ class StudentExamActivity : AppCompatActivity() {
         state = r.optString("state")
         when {
             r.optBoolean("removed") ->
-                endSession("Removed from the exam", "Your teacher removed you from this exam.")
+                endSession(t("Removed from the exam", "استُبعدت من الامتحان"), t("Your teacher removed you from this exam.", "استبعدك المعلم من هذا الامتحان."))
             r.optBoolean("submitted") -> {
                 val body = if (r.optBoolean("showScore") && r.has("score"))
-                    "Your score: ${r.optInt("score")} / ${r.optInt("total")}"
-                else "Your teacher has received your answers."
-                endSession("✅ Answers submitted", body)
+                    t("Your score: ${r.optInt("score")} / ${r.optInt("total")}", "علامتك: ${r.optInt("score")} من ${r.optInt("total")}")
+                else t("Your teacher has received your answers.", "استلم المعلم إجاباتك.")
+                endSession(t("✅ Answers submitted", "✅ تم تسليم الإجابات"), body)
             }
             state == "ENDED" ->
-                endSession("The exam has ended", "Your saved answers were sent to your teacher.")
+                endSession(t("The exam has ended", "انتهى الامتحان"), t("Your saved answers were sent to your teacher.", "أُرسلت إجاباتك المحفوظة إلى المعلم."))
             state == "WAITING" -> {
                 showMessage(
-                    "waiting", "You're in, $studentName 👋",
-                    "Wait here — the questions will appear by themselves when your teacher starts the exam.\n\n" +
-                        "Don't leave this app and keep the screen on."
+                    "waiting", t("You're in, $studentName 👋", "أهلًا $studentName 👋 أنت في الامتحان"),
+                    t(
+                        "Wait here — the questions will appear by themselves when your teacher starts the exam.\n\n" +
+                            "Don't leave this app and keep the screen on.",
+                        "انتظر هنا — ستظهر الأسئلة تلقائيًا عندما يبدأ المعلم الامتحان.\n\n" +
+                            "لا تخرج من التطبيق وأبقِ الشاشة مضاءة."
+                    )
                 )
                 if (!pinAsked) {
                     pinAsked = true
@@ -388,7 +474,7 @@ class StudentExamActivity : AppCompatActivity() {
                 endElapsed = SystemClock.elapsedRealtime() + r.optLong("remaining") * 1000L
                 startMonitoring()
                 if (!examLoaded) {
-                    if (mode != "loading" && mode != "questions") showMessage("loading", "Loading questions…", "")
+                    if (mode != "loading" && mode != "questions") showMessage("loading", t("Loading questions…", "جارٍ تحميل الأسئلة…"), "")
                     if (!loadingExam) loadExam()
                 }
                 overlay.visibility = if (r.optBoolean("locked")) View.VISIBLE else View.GONE
@@ -430,19 +516,21 @@ class StudentExamActivity : AppCompatActivity() {
         try { stopLockTask() } catch (e: Exception) { }
         mode = ""
         if (rejoin) {
-            showMessage("end", heading, body, "Join again") {
+            showMessage("end", heading, body, t("Join again", "انضم مجددًا")) {
                 startActivity(Intent(this, StudentJoinActivity::class.java))
                 finish()
             }
         } else {
-            showMessage("end", heading, body, "Close") { finish() }
+            showMessage("end", heading, body, t("Close", "إغلاق")) { finish() }
         }
     }
 
     // ------------------------------------------------------------------ cheating detection
 
-    private fun report(type: String, text: String, severity: String) {
+    /** [text] is only a fallback: the teacher's phone writes the alert in the exam language from [type]. */
+    private fun report(type: String, text: String, severity: String, secs: Long = 0, extra: String = "") {
         val e = JSONObject().put("type", type).put("text", text).put("severity", severity)
+            .put("secs", secs).put("extra", extra)
         synchronized(pendingLock) {
             pendingEvents.add(e)
             if (pendingEvents.size > 200) pendingEvents.removeAt(0)
@@ -514,8 +602,8 @@ class StudentExamActivity : AppCompatActivity() {
         } else if (focusLostAt > 0) {
             val secs = (now - focusLostAt) / 1000
             focusLostAt = 0
-            if (secs >= 5) report("covered_long", "Exam screen was covered for $secs seconds", "violation")
-            else report("back", "Back on the exam after $secs s", "info")
+            if (secs >= 5) report("covered_long", "Exam screen was covered for $secs seconds", "violation", secs)
+            else report("back", "Back on the exam after $secs s", "info", secs)
         }
     }
 
@@ -524,7 +612,7 @@ class StudentExamActivity : AppCompatActivity() {
         registerScreenshotDetection()
         if (monitoring && leftAt > 0) {
             val secs = (SystemClock.elapsedRealtime() - leftAt) / 1000
-            report("returned", "Came back to the exam after $secs seconds", "info")
+            report("returned", "Came back to the exam after $secs seconds", "info", secs)
         }
         leftAt = 0
     }
@@ -578,7 +666,7 @@ class StudentExamActivity : AppCompatActivity() {
                 if (!n.isNullOrBlank()) names.add(n)
             }
             if (names.isNotEmpty()) {
-                report("screen_readers", "Screen-reading apps are turned on: ${names.joinToString(", ").take(150)}", "warning")
+                report("screen_readers", "Screen-reading apps are turned on", "warning", 0, names.joinToString(", ").take(150))
             }
         } catch (e: Exception) {
         }
