@@ -8,7 +8,7 @@
 <title>Offline Exam</title>
 <style>
   * { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
-  input[type=text] { -webkit-user-select: text; user-select: text; }
+  input[type=text], textarea { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
   html, body { margin: 0; background: #F3F5F9; color: #111827; font-family: -apple-system, system-ui, "Segoe UI", Roboto, Tahoma, "Geeza Pro", sans-serif; }
   header { position: sticky; top: 0; z-index: 5; display: none; align-items: center; gap: 12px; background: #fff; padding: 10px 16px; border-bottom: 1px solid #E5E7EB; }
   header .who { flex: 1; min-width: 0; }
@@ -46,6 +46,8 @@
   #viewer img { max-width: 100%; max-height: 100%; -webkit-user-drag: none; }
   #viewer .close { position: fixed; top: 10px; inset-inline-end: 14px; color: #fff; font-size: 30px; background: none; border: 0; padding: 8px 12px; }
   .langbar { text-align: end; margin-top: 10px; }
+  textarea.ans { width: 100%; min-height: 96px; font-size: 17px; line-height: 1.45; padding: 10px 12px; border: 1px solid #E5E7EB; border-radius: 8px; margin-top: 8px; font-family: inherit; unicode-bidi: plaintext; resize: vertical; }
+  textarea.ans:disabled { background: #F3F4F6; }
   .credit { text-align: center; color: #6B7280; font-size: 13px; line-height: 1.5; margin-top: 32px; white-space: pre-line; direction: ltr; }
 </style>
 </head>
@@ -101,6 +103,8 @@
       ovH: "Your exam is paused", ovP1: "Your teacher was alerted that you left the exam page, or tried to copy or translate it.",
       ovP2: "Raise your hand. Only your teacher can unlock your exam.",
       picLoading: "Loading picture…", picFail: "Couldn't load the picture. Tap to try again.", picHint: "🔍 Tap to enlarge",
+      ansPh: "Type your answer here…", noPaste: "Pasting is not allowed in the exam.",
+      mcqScore: "Multiple-choice score: {0} / {1}\nYour written answers will be graded by your teacher.",
       other: "العربية"
     },
     ar: {
@@ -124,6 +128,8 @@
       ovH: "امتحانك موقوف", ovP1: "وصل تنبيه إلى المعلم بأنك خرجت من صفحة الامتحان أو حاولت نسخها أو ترجمتها.",
       ovP2: "ارفع يدك. المعلم وحده يستطيع فتح امتحانك.",
       picLoading: "جارٍ تحميل الصورة…", picFail: "تعذّر تحميل الصورة. اضغط للمحاولة مجددًا.", picHint: "🔍 اضغط للتكبير",
+      ansPh: "اكتب إجابتك هنا…", noPaste: "اللصق غير مسموح في الامتحان.",
+      mcqScore: "علامة الاختيار من متعدد: {0} من {1}\nسيصحح المعلم إجاباتك الكتابية.",
       other: "English"
     }
   };
@@ -184,7 +190,8 @@
     save("oe_device", device);
   }
   var sid = null, studentName = "";
-  var pendingAnswers = {}, pendingEvents = [];
+  var pendingAnswers = {}, pendingEvents = [], pendingTexts = {};
+  var typed = {}, textTimer = null, locked = false, lastPasteReport = 0;
   var chosen = {}, total = 0, examData = null;
   var state = "", terminal = false, monitoring = false;
   var examLoaded = false, loadingExam = false, submitRequested = false;
@@ -317,6 +324,8 @@
     total = qs.length;
     mode = "questions";
     chosen = {};
+    typed = {};
+    var savedTexts = r.texts || {};
     var m = $("main");
     m.innerHTML = "";
     qs.forEach(function (q, i) {
@@ -327,6 +336,11 @@
       qt.setAttribute("dir", "auto");
       c.appendChild(qt);
       if (q.img) c.appendChild(picture(q.img));
+      if (q.type === "written") {
+        c.appendChild(writtenBox(q.qid, pendingTexts.hasOwnProperty(String(q.qid)) ? pendingTexts[String(q.qid)] : (savedTexts[String(q.qid)] || "")));
+        m.appendChild(c);
+        return;
+      }
       var savedOid = saved.hasOwnProperty(String(q.qid)) ? saved[String(q.qid)] : -1;
       if (pendingAnswers.hasOwnProperty(String(q.qid))) savedOid = pendingAnswers[String(q.qid)];
       (q.options || []).forEach(function (o, j) {
@@ -361,8 +375,54 @@
   }
 
   function updateProgress() {
-    var n = Object.keys(chosen).length;
+    var n = Object.keys(chosen).length + Object.keys(typed).length;
     $("prog").textContent = total > 0 ? T("answered", n, total) : "";
+  }
+
+  // ---------------------------------------------------------------- written answers
+  function reportPaste() {
+    var now = Date.now();
+    if (now - lastPasteReport > 10000) { lastPasteReport = now; report("paste", "warning"); }
+  }
+  function setBoxesEnabled() {
+    var boxes = document.querySelectorAll("textarea.ans");
+    for (var i = 0; i < boxes.length; i++) boxes[i].disabled = locked || submitRequested || terminal;
+  }
+  function writtenBox(qid, value) {
+    var ta = el("textarea", "ans");
+    ta.setAttribute("dir", "auto");
+    ta.setAttribute("autocomplete", "off");
+    ta.setAttribute("autocorrect", "off");
+    ta.setAttribute("spellcheck", "false");
+    ta.placeholder = T("ansPh");
+    ta.value = value || "";
+    if (ta.value.trim()) typed[qid] = ta.value;
+    ta.disabled = locked || submitRequested;
+    ta.addEventListener("paste", function (e) { e.preventDefault(); reportPaste(); alertNoPaste(); });
+    ta.addEventListener("drop", function (e) { e.preventDefault(); });
+    var lastLen = ta.value.length;
+    ta.addEventListener("input", function () {
+      // A big block of text arriving at once is almost always a paste.
+      if (ta.value.length - lastLen >= 40 && monitoring) reportPaste();
+      lastLen = ta.value.length;
+      onTextAnswer(qid, ta.value);
+    });
+    return ta;
+  }
+  function alertNoPaste() {
+    var b = $("banner");
+    var old = b.textContent;
+    b.textContent = T("noPaste");
+    b.style.display = "block";
+    setTimeout(function () { b.textContent = old; b.style.display = "none"; }, 2500);
+  }
+  function onTextAnswer(qid, text) {
+    if (terminal || submitRequested) return;
+    if (text.trim()) typed[qid] = text; else delete typed[qid];
+    pendingTexts[String(qid)] = text;
+    updateProgress();
+    clearTimeout(textTimer);
+    textTimer = setTimeout(wake, 1500);   // send after the student pauses typing
   }
 
   // ---------------------------------------------------------------- answers & submit
@@ -376,7 +436,7 @@
 
   function confirmSubmit() {
     if (submitRequested) return;
-    var un = total - Object.keys(chosen).length;
+    var un = total - Object.keys(chosen).length - Object.keys(typed).length;
     $("modalText").textContent = un > 0 ? T("mUn", un) : T("mAll");
     modalOpen = true;
     $("modal").style.display = "flex";
@@ -390,6 +450,7 @@
     if (auto) report("auto_submit", "info");
     var sb = $("submitBtn");
     if (sb) { sb.disabled = true; sb.textContent = T("submitting"); }
+    setBoxesEnabled();
     wake();
   }
 
@@ -409,10 +470,13 @@
     var ans = {}, k;
     for (k in pendingAnswers) if (pendingAnswers.hasOwnProperty(k)) ans[k] = pendingAnswers[k];
     var evs = pendingEvents.slice();
+    var txts = {};
+    for (k in pendingTexts) if (pendingTexts.hasOwnProperty(k)) txts[k] = pendingTexts[k];
     var path = submitRequested ? "/submit" : "/sync";
-    api(path, { id: sid, pinned: false, client: "web", answers: ans, events: evs }).then(function (r) {
+    api(path, { id: sid, pinned: false, client: "web", answers: ans, events: evs, texts: txts }).then(function (r) {
       for (var a in ans) if (ans.hasOwnProperty(a) && pendingAnswers[a] === ans[a]) delete pendingAnswers[a];
       pendingEvents.splice(0, evs.length);
+      for (var tq in txts) if (txts.hasOwnProperty(tq) && pendingTexts[tq] === txts[tq]) delete pendingTexts[tq];
       onStatus(r);
     }, function () { /* offline: keep everything and retry */ }).then(function () {
       inFlight = false;
@@ -438,7 +502,9 @@
     state = r.state;
     if (r.removed) { endSession(T("removedH"), T("removedP")); return; }
     if (r.submitted) {
-      endSession(T("submittedH"), (r.showScore && r.score !== undefined) ? T("score", r.score, r.total) : T("received"));
+      var body = T("received");
+      if (r.showScore && r.score !== undefined) body = r.written > 0 ? T("mcqScore", r.score, r.mcqTotal) : T("score", r.score, r.total);
+      endSession(T("submittedH"), body);
       return;
     }
     if (state === "ENDED") { endSession(T("endedH"), T("endedP")); return; }
@@ -451,6 +517,11 @@
         if (!loadingExam) loadExam();
       }
       $("overlay").style.display = r.locked ? "flex" : "none";
+      if (!!r.locked !== locked) {
+        locked = !!r.locked;
+        if (locked && document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        setBoxesEnabled();
+      }
     }
   }
 
@@ -536,7 +607,9 @@
 
   ["copy", "cut", "contextmenu", "selectstart", "dragstart"].forEach(function (t) {
     document.addEventListener(t, function (e) {
-      if (e.target && e.target.tagName === "INPUT") return;
+      var tag = e.target && e.target.tagName;
+      if ((tag === "INPUT" || tag === "TEXTAREA") && t !== "contextmenu") return;
+      if (tag === "TEXTAREA") return;
       e.preventDefault();
       if (monitoring && (t === "copy" || t === "cut")) report("copy", "warning");
     }, true);

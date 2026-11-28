@@ -57,6 +57,22 @@ Limit: a web page **cannot block or detect screenshots** on iPhone. Watch iPhone
 - In *Create exam → Settings → Exam language*, choose **العربية** so the iPhone page, the alerts you receive and the results file are in Arabic. Android students who never picked a language follow the exam language too.
 - Questions and answers can be written in Arabic with أ) ب) ج) د).
 
+## Written-answer questions
+
+Put the line `[written]` (or `[كتابي]`) under a question, with no a) b) answers. Students get a text box and type their answer. Or tap **✍ Add written-answer question**.
+
+```
+5. Explain why leaves look green.
+[written: because of chlorophyll]
+```
+
+- The part after the colon is an optional **model answer**, visible only to you (in the grading screen and the results file).
+- Answers are saved while the student types, and survive reloads and reconnects.
+- **Pasting is blocked** and reported to you. A big block of text arriving at once is also reported.
+- **Grading:** tap a student → **✍ Grade written answers** → tick the correct ones → **Save**. Their score updates. Students marked "✍ written to grade" still need grading.
+- Students who see their score after submitting get the multiple-choice score, with a note that the teacher grades the written answers.
+- The results file has each written answer in its question's column (✓ when you marked it correct).
+
 ## Pictures in questions
 
 1. Write the questions as usual.

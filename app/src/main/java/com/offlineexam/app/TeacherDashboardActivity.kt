@@ -224,7 +224,7 @@ class TeacherDashboardActivity : AppCompatActivity() {
         ) + (if (notPinned > 0) t("  ·  Not pinned $notPinned", "  ·  غير مثبّت $notPinned") else "")
 
         val sig = students.joinToString("|") {
-            "${it.id},${it.name},${it.status},${it.answered},${it.score},${it.violations},${it.warnings},${it.pinned},${it.web}"
+            "${it.id},${it.name},${it.status},${it.answered},${it.score},${it.violations},${it.warnings},${it.pinned},${it.web},${it.writtenGraded}"
         } + info.state.name
         if (sig != lastStudentsSig) {
             lastStudentsSig = sig
@@ -275,6 +275,9 @@ class TeacherDashboardActivity : AppCompatActivity() {
         val detail = StringBuilder(statusIcon(s.status) + " " + ExamServer.statusText(s.status, Lang.ar))
         if (info.state != ExamState.WAITING) detail.append(t(" · ${s.answered}/$total answered", " · أجاب ${s.answered}/$total"))
         if (s.status == "Submitted") detail.append(t(" · score ${s.score}/$total", " · العلامة ${s.score}/$total"))
+        if (s.status == "Submitted" && !s.writtenGraded && s.texts.values.any { it.isNotBlank() }) {
+            detail.append(t(" · ✍ written to grade", " · ✍ إجابات كتابية للتصحيح"))
+        }
         if (s.web) detail.append(t(" · iPhone/Safari", " · آيفون/Safari"))
         else if (!s.pinned && (s.status == "Waiting" || s.status == "Answering")) detail.append(t(" · not pinned", " · غير مثبّت"))
         left.addView(label(detail.toString(), 13f, C.GRAY))
@@ -370,12 +373,15 @@ class TeacherDashboardActivity : AppCompatActivity() {
             .setTitle(s.name)
             .setMessage(msg.toString())
             .setNeutralButton(t("Close", "إغلاق"), null)
+        val hasWritten = ExamServer.questions().any { it.written }
         if (s.locked) {
             b.setPositiveButton(t("Unlock exam", "فتح الامتحان")) { _, _ ->
                 ExamServer.unlock(id)
                 lastStudentsSig = ""
                 render()
             }
+        } else if (hasWritten) {
+            b.setPositiveButton(t("✍ Grade written answers", "✍ تصحيح الإجابات الكتابية")) { _, _ -> gradeWritten(id) }
         }
         if (s.status != "Removed") {
             b.setNegativeButton(t("Remove", "استبعاد")) { _, _ ->
@@ -388,6 +394,36 @@ class TeacherDashboardActivity : AppCompatActivity() {
             }
         }
         b.show()
+    }
+
+    /** Shows each written answer of the student; the teacher ticks the correct ones. */
+    private fun gradeWritten(id: String) {
+        val s = ExamServer.snapshot().firstOrNull { it.id == id } ?: return
+        val qs = ExamServer.questions()
+        val idx = qs.indices.filter { qs[it].written }
+        if (idx.isEmpty()) return
+        val labels = idx.map { i ->
+            val ans = s.texts[i]?.trim().orEmpty()
+            val q = qs[i].text.replace('\n', ' ').take(80)
+            val model = qs[i].model
+            t("Q${i + 1}: ", "س${i + 1}: ") + q + "\n" +
+                (if (model != null) t("Model answer: ", "الإجابة النموذجية: ") + model + "\n" else "") +
+                "➜ " + ans.ifEmpty { t("(no answer)", "(بلا إجابة)") }
+        }.toTypedArray<CharSequence>()
+        val checked = BooleanArray(idx.size) { idx[it] in s.writtenOk }
+        AlertDialog.Builder(this)
+            .setTitle(t("${s.name}: tick the correct answers", "${s.name}: علّم الإجابات الصحيحة"))
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setPositiveButton(t("Save", "حفظ")) { _, _ ->
+                val ok = HashSet<Int>()
+                for (k in idx.indices) if (checked[k]) ok.add(idx[k])
+                ExamServer.gradeWritten(id, ok)
+                lastStudentsSig = ""
+                render()
+                toast(t("Saved. Score updated.", "حُفظ التصحيح وتحدّثت العلامة."))
+            }
+            .setNegativeButton(t("Cancel", "إلغاء"), null)
+            .show()
     }
 
     private fun confirmClose() {

@@ -3,6 +3,7 @@ package com.offlineexam.app
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.ActivityManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -13,12 +14,17 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -60,6 +66,7 @@ class StudentExamActivity : AppCompatActivity() {
     @Volatile private var submitRequested = false
     private val pendingLock = Any()
     private val pendingAnswers = LinkedHashMap<Int, Int>()
+    private val pendingTexts = LinkedHashMap<Int, String>()
     private val pendingEvents = ArrayList<JSONObject>()
     private var failCount = 0
 
@@ -71,6 +78,10 @@ class StudentExamActivity : AppCompatActivity() {
     private var loadingExam = false
     private var totalQuestions = 0
     private val chosen = HashMap<Int, Int>()
+    private val typed = HashMap<Int, String>()            // written answers (non-blank)
+    private val writtenFields = ArrayList<EditText>()
+    private var locked = false
+    private val textWake = Runnable { wakeQueue.offer(1) }
     private var lastOk = SystemClock.elapsedRealtime()
     private var mode = ""
 
@@ -232,6 +243,9 @@ class StudentExamActivity : AppCompatActivity() {
         mode = "questions"
         content.removeAllViews()
         chosen.clear()
+        typed.clear()
+        writtenFields.clear()
+        val savedTexts = r.optJSONObject("texts")
 
         for (i in 0 until qs.length()) {
             val q = qs.getJSONObject(i)
@@ -241,6 +255,12 @@ class StudentExamActivity : AppCompatActivity() {
             c.add(label(q.optString("text"), 18f, C.TEXT), 6)
             val imgPath = q.optString("img")
             if (imgPath.isNotEmpty()) c.add(pictureView(imgPath), 10)
+
+            if (q.optString("type") == "written") {
+                c.add(writtenField(qid, savedTexts?.optString(qid.toString(), "") ?: ""), 10)
+                content.add(c, 12)
+                continue
+            }
 
             val group = RadioGroup(this)
             group.orientation = RadioGroup.VERTICAL
@@ -344,8 +364,91 @@ class StudentExamActivity : AppCompatActivity() {
         return box
     }
 
+    // ------------------------------------------------------------------ written answers
+
+    /** A text box that refuses pasting (and reports the attempt). */
+    private class NoPasteEditText(ctx: Context, private val onPaste: () -> Unit) : EditText(ctx) {
+        override fun onTextContextMenuItem(id: Int): Boolean {
+            if (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) {
+                onPaste()
+                return true
+            }
+            return super.onTextContextMenuItem(id)
+        }
+    }
+
+    private var lastPasteReport = 0L
+
+    private fun reportPaste() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPasteReport > 10_000) {
+            lastPasteReport = now
+            report("paste", "Pasted text into a written answer", "warning")
+        }
+    }
+
+    private fun writtenField(qid: Int, saved: String): View {
+        val e = NoPasteEditText(this) {
+            reportPaste()
+            toast(t("Pasting is not allowed in the exam.", "اللصق غير مسموح في الامتحان."))
+        }
+        e.setText(saved)
+        if (saved.isNotBlank()) typed[qid] = saved
+        e.hint = t("Type your answer here…", "اكتب إجابتك هنا…")
+        e.textSize = 17f
+        e.setTextColor(C.TEXT)
+        e.minLines = 3
+        e.gravity = Gravity.TOP or Gravity.START
+        e.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+            InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        e.setSingleLine(false)
+        e.textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+        e.background = rounded(Color.WHITE, 8, C.LINE)
+        e.setPadding(dp(12), dp(10), dp(12), dp(10))
+        e.isEnabled = !submitRequested && !locked
+        e.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                // A big block of text arriving at once is almost always a paste from the keyboard's clipboard.
+                if (count - before >= 40 && monitoring) reportPaste()
+            }
+            override fun afterTextChanged(s: Editable?) {
+                onTextAnswer(qid, s?.toString() ?: "")
+            }
+        })
+        writtenFields.add(e)
+        return e
+    }
+
+    private fun onTextAnswer(qid: Int, text: String) {
+        if (terminal || submitRequested) return
+        if (text.isBlank()) typed.remove(qid) else typed[qid] = text
+        synchronized(pendingLock) { pendingTexts[qid] = text }
+        ui.removeCallbacks(textWake)
+        ui.postDelayed(textWake, 1500)   // send after the student pauses typing
+        updateProgress()
+    }
+
+    private fun setLocked(l: Boolean) {
+        overlay.visibility = if (l) View.VISIBLE else View.GONE
+        if (l == locked) return
+        locked = l
+        for (f in writtenFields) f.isEnabled = !l && !submitRequested
+        if (l) {
+            val v = currentFocus
+            if (v != null) {
+                v.clearFocus()
+                try {
+                    getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(v.windowToken, 0)
+                } catch (e: Exception) {
+                }
+            }
+        }
+    }
+
     private fun updateProgress() {
-        progressText.text = if (totalQuestions > 0) t("Answered ${chosen.size} of $totalQuestions", "أجبت عن ${chosen.size} من $totalQuestions") else ""
+        val done = chosen.size + typed.size
+        progressText.text = if (totalQuestions > 0) t("Answered $done of $totalQuestions", "أجبت عن $done من $totalQuestions") else ""
     }
 
     // ------------------------------------------------------------------ answers & submit
@@ -360,7 +463,7 @@ class StudentExamActivity : AppCompatActivity() {
 
     private fun confirmSubmit() {
         if (submitRequested) return
-        val unanswered = totalQuestions - chosen.size
+        val unanswered = totalQuestions - chosen.size - typed.size
         dialogOpen = true
         AlertDialog.Builder(this)
             .setTitle(t("Submit your exam?", "تسليم الامتحان؟"))
@@ -385,6 +488,7 @@ class StudentExamActivity : AppCompatActivity() {
         if (auto) report("auto_submit", "Time over — answers submitted automatically", "info")
         submitButton?.isEnabled = false
         submitButton?.text = t("Submitting…", "جارٍ التسليم…")
+        for (f in writtenFields) f.isEnabled = false
         wakeQueue.offer(1)
     }
 
@@ -403,10 +507,13 @@ class StudentExamActivity : AppCompatActivity() {
 
     private fun doSync() {
         val snapshot = synchronized(pendingLock) {
-            Pair(HashMap(pendingAnswers), ArrayList(pendingEvents))
+            Triple(HashMap(pendingAnswers), ArrayList(pendingEvents), HashMap(pendingTexts))
         }
         val ans = snapshot.first
         val evs = snapshot.second
+        val txts = snapshot.third
+        val textsJson = JSONObject()
+        for ((k, v) in txts) textsJson.put(k.toString(), v)
         val answersJson = JSONObject()
         for ((k, v) in ans) answersJson.put(k.toString(), v)
         val body = JSONObject()
@@ -414,11 +521,13 @@ class StudentExamActivity : AppCompatActivity() {
             .put("pinned", isPinned())
             .put("answers", answersJson)
             .put("events", JSONArray(evs))
+            .put("texts", textsJson)
         val path = if (submitRequested) "/submit" else "/sync"
         try {
             val r = Net.post(addr, path, body)
             synchronized(pendingLock) {
                 for ((k, v) in ans) if (pendingAnswers[k] == v) pendingAnswers.remove(k)
+                for ((k, v) in txts) if (pendingTexts[k] == v) pendingTexts.remove(k)
                 repeat(evs.size) { if (pendingEvents.isNotEmpty()) pendingEvents.removeAt(0) }
             }
             failCount = 0
@@ -448,9 +557,13 @@ class StudentExamActivity : AppCompatActivity() {
             r.optBoolean("removed") ->
                 endSession(t("Removed from the exam", "استُبعدت من الامتحان"), t("Your teacher removed you from this exam.", "استبعدك المعلم من هذا الامتحان."))
             r.optBoolean("submitted") -> {
-                val body = if (r.optBoolean("showScore") && r.has("score"))
-                    t("Your score: ${r.optInt("score")} / ${r.optInt("total")}", "علامتك: ${r.optInt("score")} من ${r.optInt("total")}")
-                else t("Your teacher has received your answers.", "استلم المعلم إجاباتك.")
+                val written = r.optInt("written", 0)
+                val body = if (r.optBoolean("showScore") && r.has("score")) {
+                    if (written > 0) t(
+                        "Multiple-choice score: ${r.optInt("score")} / ${r.optInt("mcqTotal")}\nYour written answers will be graded by your teacher.",
+                        "علامة الاختيار من متعدد: ${r.optInt("score")} من ${r.optInt("mcqTotal")}\nسيصحح المعلم إجاباتك الكتابية."
+                    ) else t("Your score: ${r.optInt("score")} / ${r.optInt("total")}", "علامتك: ${r.optInt("score")} من ${r.optInt("total")}")
+                } else t("Your teacher has received your answers.", "استلم المعلم إجاباتك.")
                 endSession(t("✅ Answers submitted", "✅ تم تسليم الإجابات"), body)
             }
             state == "ENDED" ->
@@ -477,7 +590,7 @@ class StudentExamActivity : AppCompatActivity() {
                     if (mode != "loading" && mode != "questions") showMessage("loading", t("Loading questions…", "جارٍ تحميل الأسئلة…"), "")
                     if (!loadingExam) loadExam()
                 }
-                overlay.visibility = if (r.optBoolean("locked")) View.VISIBLE else View.GONE
+                setLocked(r.optBoolean("locked"))
             }
         }
     }

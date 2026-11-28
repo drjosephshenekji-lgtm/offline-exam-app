@@ -4,8 +4,12 @@ data class Question(
     val text: String,
     val options: List<String>,
     val correct: Int,
-    val image: String? = null          // picture file name, or null
-)
+    val image: String? = null,         // picture file name, or null
+    val written: Boolean = false,      // the student types the answer (graded by the teacher)
+    val model: String? = null          // optional model answer for a written question (teacher only)
+) {
+    val isMcq: Boolean get() = !written
+}
 
 data class ExamConfig(
     val title: String,
@@ -40,6 +44,8 @@ class ParseResult(
  *   c) Rome
  *
  * The correct answer is marked with a star (*). Blank lines are ignored.
+ * A question followed by the line [written] (or [كتابي]) has no choices: the student types the answer.
+ * An optional model answer for the teacher: [written: the expected answer].
  * Answer letters A-F (or Arabic أ ب ج د هـ و) followed by ) . : or - are accepted.
  */
 object QuestionParser {
@@ -47,6 +53,9 @@ object QuestionParser {
         Regex("^(\\*?)\\s*([A-Fa-f]|أ|ا|ب|ج|د|هـ|ه|و)\\s*[).:\\-]\\s*(.+)$")
     private val numberPrefix =
         Regex("^(?:[Qq]\\s*\\d*\\s*[:.)\\-]\\s*|س\\s*\\d*\\s*[:.)\\-]\\s*|[0-9٠-٩]+\\s*[.):\\-]\\s+)")
+    val writtenRegex = Regex(
+        "^\\[\\s*(?:written|essay|text|كتابي|مقالي)\\s*(?:[:：]\\s*(.*?))?\\s*]$", RegexOption.IGNORE_CASE
+    )
     val imageRegex = Regex("^\\[\\s*(?:img|image|صورة)\\s*:\\s*([A-Za-z0-9_.\\-]+)\\s*]$", RegexOption.IGNORE_CASE)
 
     const val SAMPLE = """1. What is the capital of France?
@@ -65,7 +74,10 @@ d) Saturn
 a) 54
 b) 56 *
 c) 64
-d) 48"""
+d) 48
+
+4. In one sentence, why do leaves look green?
+[written: because of chlorophyll]"""
 
     const val SAMPLE_AR = """1. ما عاصمة سوريا؟
 أ) حلب
@@ -83,7 +95,10 @@ d) 48"""
 أ) 54
 ب) 56 *
 ج) 64
-د) 48"""
+د) 48
+
+4. اشرح في جملة واحدة: لماذا تبدو أوراق النبات خضراء؟
+[كتابي: بسبب اليخضور (الكلوروفيل)]"""
 
     private fun e(en: String, ar: String) = t(en, ar)
 
@@ -95,6 +110,8 @@ d) 48"""
         var qInsert = -1
         var qImage: String? = null
         var qImageLine = -1
+        var qWritten = false
+        var qModel: String? = null
         val opts = ArrayList<String>()
         var correct = -1
         var correctCount = 0
@@ -103,6 +120,22 @@ d) 48"""
             val tx = qText ?: return null
             val n = out.size + 1
             val preview = tx.toString().take(40)
+            if (qWritten) {
+                if (opts.isNotEmpty()) return e(
+                    "Question $n is marked as written but also has answers a) b)…: \"$preview\"",
+                    "السؤال $n عليه علامة [كتابي] وفيه أيضًا إجابات أ) ب)…: \"$preview\""
+                )
+                out.add(Question(tx.toString().trim(), emptyList(), -1, qImage, true, qModel))
+                insertLines.add(qInsert)
+                imageLines.add(qImageLine)
+                qText = null
+                qInsert = -1
+                qImage = null
+                qImageLine = -1
+                qWritten = false
+                qModel = null
+                return null
+            }
             if (opts.size < 2) return e(
                 "Question $n has fewer than 2 answers: \"$preview\"",
                 "السؤال $n فيه أقل من إجابتين: \"$preview\""
@@ -132,6 +165,19 @@ d) 48"""
         for (i in lines.indices) {
             val line = lines[i].trim()
             if (line.isEmpty()) continue
+
+            val wr = writtenRegex.find(line)
+            if (wr != null) {
+                if (qText == null) {
+                    return ParseResult(out, e(
+                        "Line ${i + 1}: [written] appears before any question",
+                        "السطر ${i + 1}: [كتابي] قبل أي سؤال"
+                    ))
+                }
+                qWritten = true
+                qModel = wr.groupValues[1].trim().ifEmpty { null }
+                continue
+            }
 
             val img = imageRegex.find(line)
             if (img != null) {
@@ -177,7 +223,7 @@ d) 48"""
                 }
                 opts.add(body)
             } else {
-                if (qText != null && opts.isNotEmpty()) {
+                if (qText != null && (opts.isNotEmpty() || qWritten)) {
                     val err = finish()
                     if (err != null) return ParseResult(out, err)
                 }

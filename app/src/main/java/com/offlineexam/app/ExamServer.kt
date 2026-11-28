@@ -39,7 +39,10 @@ class StudentRec(
     var removed = false
     var pinned = false
     var web = false   // joined from a web browser (e.g. iPhone Safari)
-    val answers = HashMap<Int, Int>()
+    val answers = HashMap<Int, Int>()          // multiple choice: question → chosen option
+    val texts = HashMap<Int, String>()         // written: question → typed answer
+    val writtenOk = HashSet<Int>()             // written answers the teacher marked correct
+    var writtenGraded = false
     val events = ArrayList<EventRec>()
     var violations = 0
     var warnings = 0
@@ -57,7 +60,10 @@ class StudentView(
     val pinned: Boolean,
     val locked: Boolean,
     val events: List<EventRec>,
-    val web: Boolean
+    val web: Boolean,
+    val texts: Map<Int, String>,
+    val writtenOk: Set<Int>,
+    val writtenGraded: Boolean
 )
 
 class ServerInfo(
@@ -179,6 +185,7 @@ object ExamServer {
             "auto_submit" -> tr("Time over — answers submitted automatically", "انتهى الوقت — أُرسلت الإجابات تلقائيًا")
             "copy" -> tr("Tried to copy exam text", "حاول نسخ نص الامتحان")
             "translate" -> tr("Tried to translate the exam", "حاول ترجمة الامتحان")
+            "paste" -> tr("Pasted text into a written answer", "لصق نصًا في إجابة كتابية")
             else -> fallback.ifBlank { type }
         }
     }
@@ -236,6 +243,20 @@ object ExamServer {
         }
     }
 
+    /** Teacher marks which written answers of this student are correct. */
+    fun gradeWritten(id: String, correct: Set<Int>) {
+        synchronized(lock) {
+            val s = students[id] ?: return
+            val cfg = config ?: return
+            s.writtenOk.clear()
+            for (q in correct) if (q in cfg.questions.indices && cfg.questions[q].written) s.writtenOk.add(q)
+            s.writtenGraded = true
+        }
+    }
+
+    /** The exam's questions (for the grading screen). */
+    fun questions(): List<Question> = synchronized(lock) { config?.questions ?: emptyList() }
+
     fun info(): ServerInfo = synchronized(lock) {
         tickLocked()
         val cfg = config
@@ -255,8 +276,9 @@ object ExamServer {
         val now = System.currentTimeMillis()
         students.values.map { s ->
             StudentView(
-                s.id, s.name, statusLabel(s, now), s.answers.size, score(s),
-                s.violations, s.warnings, s.pinned, s.locked, ArrayList(s.events), s.web
+                s.id, s.name, statusLabel(s, now), answeredCount(s), score(s),
+                s.violations, s.warnings, s.pinned, s.locked, ArrayList(s.events), s.web,
+                HashMap(s.texts), HashSet(s.writtenOk), s.writtenGraded
             )
         }
     }
@@ -296,6 +318,11 @@ object ExamServer {
                 if (s.web) (if (arabic) "آيفون/متصفح" else "iPhone/browser") else "Android"
             )
             for (i in 0 until total) {
+                if (cfg.questions[i].written) {
+                    val txt = s.texts[i] ?: ""
+                    row.add(if (txt.isNotBlank() && i in s.writtenOk) "$txt ✓" else txt)
+                    continue
+                }
                 val a = s.answers[i]
                 row.add(
                     if (a == null) "" else {
@@ -307,7 +334,9 @@ object ExamServer {
             sb.append(row.joinToString(",") { csv(it) }).append("\r\n")
         }
         val key = mutableListOf(if (arabic) "مفتاح الإجابات" else "ANSWER KEY", "", "", "", "", "", "", "", "", "")
-        for (q in cfg.questions) key.add(Tr.letter(q.correct, arabic))
+        for (q in cfg.questions) {
+            key.add(if (q.written) (q.model ?: (if (arabic) "(كتابي)" else "(written)")) else Tr.letter(q.correct, arabic))
+        }
         sb.append(key.joinToString(",") { csv(it) }).append("\r\n")
         sb.toString()
     }
@@ -352,10 +381,13 @@ object ExamServer {
         val cfg = config ?: return 0
         var n = 0
         for ((q, o) in s.answers) {
-            if (q in cfg.questions.indices && cfg.questions[q].correct == o) n++
+            if (q in cfg.questions.indices && cfg.questions[q].isMcq && cfg.questions[q].correct == o) n++
         }
+        for (q in s.writtenOk) if (q in cfg.questions.indices && cfg.questions[q].written) n++
         return n
     }
+
+    private fun answeredCount(s: StudentRec): Int = s.answers.size + s.texts.values.count { it.isNotBlank() }
 
     private fun addEvent(s: StudentRec, type: String, severity: String, text: String) {
         val now = System.currentTimeMillis()
@@ -386,8 +418,22 @@ object ExamServer {
             val k = keys.next()
             val q = k.toIntOrNull() ?: continue
             val o = answers.optInt(k, -1)
-            if (q in cfg.questions.indices && o in cfg.questions[q].options.indices) {
+            if (q in cfg.questions.indices && cfg.questions[q].isMcq && o in cfg.questions[q].options.indices) {
                 s.answers[q] = o
+            }
+        }
+    }
+
+    private fun applyTexts(s: StudentRec, texts: JSONObject?) {
+        val cfg = config ?: return
+        if (texts == null || state != ExamState.RUNNING || s.submitted || s.removed) return
+        val keys = texts.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val q = k.toIntOrNull() ?: continue
+            if (q in cfg.questions.indices && cfg.questions[q].written) {
+                val v = texts.optString(k).take(5000)
+                if (v.isBlank()) s.texts.remove(q) else s.texts[q] = v
             }
         }
     }
@@ -418,6 +464,10 @@ object ExamServer {
             .put("total", cfg?.questions?.size ?: 0)
             .put("showScore", cfg?.showScore ?: false)
             .put("lang", cfg?.lang ?: "en")
+        if (cfg != null) {
+            val written = cfg.questions.count { it.written }
+            o.put("written", written).put("mcqTotal", cfg.questions.size - written)
+        }
         if (s.submitted && cfg?.showScore == true) o.put("score", score(s))
         return o
     }
@@ -492,6 +542,7 @@ object ExamServer {
         if (s.removed) return statusOf(s)
         applyEvents(s, body.optJSONArray("events"))
         applyAnswers(s, body.optJSONObject("answers"))
+        applyTexts(s, body.optJSONObject("texts"))
         if (submit && !s.submitted && state == ExamState.RUNNING) {
             s.submitted = true
             s.submittedAt = System.currentTimeMillis()
@@ -499,7 +550,7 @@ object ExamServer {
             val total = config?.questions?.size ?: 0
             s.events.add(EventRec(
                 s.submittedAt, "submit", "info",
-                tr("Submitted (${s.answers.size}/$total answered)", "سلّم (أجاب عن ${s.answers.size} من $total)")
+                tr("Submitted (${answeredCount(s)}/$total answered)", "سلّم (أجاب عن ${answeredCount(s)} من $total)")
             ))
         }
         return statusOf(s)
@@ -518,12 +569,15 @@ object ExamServer {
                 opts.put(JSONObject().put("oid", oi).put("text", q.options[oi]))
             }
             val qo = JSONObject().put("qid", qi).put("n", k + 1).put("text", q.text).put("options", opts)
+            if (q.written) qo.put("type", "written")
             if (q.image != null) qo.put("img", "/img/" + q.image)
             arr.put(qo)
         }
         val ans = JSONObject()
         for ((k, v) in s.answers) ans.put(k.toString(), v)
-        return ok().put("title", cfg.title).put("questions", arr).put("answers", ans).put("lang", cfg.lang)
+        val texts = JSONObject()
+        for ((k, v) in s.texts) texts.put(k.toString(), v)
+        return ok().put("title", cfg.title).put("questions", arr).put("answers", ans).put("texts", texts).put("lang", cfg.lang)
     }
 
     // ---------------------------------------------------------------- raw HTTP

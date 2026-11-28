@@ -119,11 +119,15 @@ class TeacherSetupActivity : AppCompatActivity() {
                     "Write each question, then its answers on separate lines starting with a) b) c) d). " +
                         "Put a star * after the correct answer. Leave a blank line between questions.\n\n" +
                         "Pictures: tap \"Add picture\" and choose the question. A line like [img:img_123.jpg] appears under it — don't change that line.\n\n" +
+                        "Written answers: put the line [written] under a question (no a) b) answers). Students type their answer; you grade it. " +
+                        "You can add a model answer for yourself: [written: expected answer].\n\n" +
                         "Tip: ask Claude or Gemini: \"Write 20 multiple-choice questions about … in this format: " +
                         "question line, then a) b) c) d) answers, star * after the correct one.\" and paste the result here.",
                     "اكتب كل سؤال، ثم إجاباته في أسطر منفصلة تبدأ بـ أ) ب) ج) د). " +
                         "ضع نجمة * بعد الإجابة الصحيحة. اترك سطرًا فارغًا بين الأسئلة.\n\n" +
                         "الصور: اضغط \"إضافة صورة\" واختر السؤال. سيظهر تحته سطر مثل [img:img_123.jpg] — لا تغيّر هذا السطر.\n\n" +
+                        "الإجابة الكتابية: ضع السطر [كتابي] تحت السؤال (دون إجابات أ) ب)). يكتب الطالب إجابته وأنت تصححها. " +
+                        "يمكنك إضافة إجابة نموذجية لك: [كتابي: الإجابة المتوقعة].\n\n" +
                         "نصيحة: اطلب من Claude أو Gemini: \"اكتب 20 سؤال اختيار من متعدد عن … بهذا الشكل: " +
                         "سطر السؤال، ثم الإجابات أ) ب) ج) د)، ونجمة * بعد الإجابة الصحيحة.\" والصق النتيجة هنا."
                 ),
@@ -139,6 +143,7 @@ class TeacherSetupActivity : AppCompatActivity() {
         qCard.add(questionsEt, 10)
 
         qCard.add(button(t("🖼  Add picture to a question", "🖼  إضافة صورة لسؤال"), C.PRIMARY) { pictureMenu() }, 10)
+        qCard.add(button(t("✍  Add written-answer question", "✍  إضافة سؤال بإجابة كتابية"), C.PRIMARY) { addWrittenQuestion() }, 8)
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         val checkBtn = button(t("Check questions", "فحص الأسئلة"), C.GRAY) { checkQuestions() }
@@ -224,10 +229,13 @@ class TeacherSetupActivity : AppCompatActivity() {
             return
         }
         val withImg = r.questions.count { it.image != null }
+        val written = r.questions.count { it.written }
         resultText.setTextColor(C.GREEN)
-        resultText.text = if (withImg > 0)
-            t("✅ ${r.questions.size} questions ready ($withImg with pictures)", "✅ ${r.questions.size} سؤالًا جاهزًا ($withImg منها بصور)")
-        else t("✅ ${r.questions.size} questions ready", "✅ ${r.questions.size} سؤالًا جاهزًا")
+        val extras = ArrayList<String>()
+        if (withImg > 0) extras.add(t("$withImg with pictures", "$withImg بصور"))
+        if (written > 0) extras.add(t("$written written", "$written كتابية"))
+        resultText.text = t("✅ ${r.questions.size} questions ready", "✅ ${r.questions.size} سؤالًا جاهزًا") +
+            (if (extras.isEmpty()) "" else " (" + extras.joinToString(t(", ", "، ")) + ")")
         for ((i, q) in r.questions.withIndex()) {
             val img = q.image ?: continue
             val bmp = loadThumb(File(imagesDir, img)) ?: continue
@@ -269,6 +277,23 @@ class TeacherSetupActivity : AppCompatActivity() {
             }
             .setNegativeButton(t("Cancel", "إلغاء"), null)
             .show()
+    }
+
+    // ------------------------------------------------------------------ written questions
+
+    private fun addWrittenQuestion() {
+        val r = QuestionParser.parse(questionsEt.text.toString())
+        val n = r.questions.size + 1
+        val marker = if (langAr.isChecked) "[كتابي]" else "[written]"
+        val q = if (langAr.isChecked) "$n. اكتب سؤالك هنا" else "$n. Write your question here"
+        val current = questionsEt.text.toString().trimEnd()
+        val add = (if (current.isEmpty()) "" else "\n\n") + q + "\n" + marker
+        questionsEt.setText(current + add)
+        // select the placeholder text so the teacher can type the question straight away
+        val start = current.length + (if (current.isEmpty()) 0 else 2)
+        questionsEt.requestFocus()
+        questionsEt.setSelection(start + "$n. ".length, start + q.length)
+        checkQuestions()
     }
 
     // ------------------------------------------------------------------ pictures
