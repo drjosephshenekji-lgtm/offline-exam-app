@@ -38,7 +38,8 @@ class StudentRec(
     var locked = false
     var removed = false
     var pinned = false
-    var web = false   // joined from a web browser (e.g. iPhone Safari)
+    var web = false   // joined from a web browser (e.g. iPhone Safari) or the Windows exam window
+    var platform = "android"   // "android", "web" (phone/tablet browser) or "windows"
     val answers = HashMap<Int, Int>()          // multiple choice: question → chosen option
     val texts = HashMap<Int, String>()         // written: question → typed answer
     val writtenOk = HashSet<Int>()             // written answers the teacher marked correct
@@ -63,7 +64,8 @@ class StudentView(
     val web: Boolean,
     val texts: Map<Int, String>,
     val writtenOk: Set<Int>,
-    val writtenGraded: Boolean
+    val writtenGraded: Boolean,
+    val platform: String
 )
 
 class ServerInfo(
@@ -157,8 +159,12 @@ object ExamServer {
     /** Turns an event sent by a student's phone into a readable sentence in the exam language. */
     private fun describe(type: String, secs: Long, extra: String, fallback: String): String {
         val web = extra == "web"
+        val pc = extra == "windows"
         return when (type) {
-            "left_app" -> if (web) tr(
+            "left_app" -> if (pc) tr(
+                "Left the exam window (Alt+Tab, Windows key or another program)",
+                "خرج من نافذة الامتحان (Alt+Tab أو زر ويندوز أو برنامج آخر)"
+            ) else if (web) tr(
                 "Left the exam page (home screen, another app or another tab)",
                 "خرج من صفحة الامتحان (الشاشة الرئيسية أو تطبيق أو تبويب آخر)"
             ) else tr(
@@ -180,12 +186,15 @@ object ExamServer {
             "split" -> tr("Opened split screen or a floating window", "فتح تقسيم الشاشة أو نافذة عائمة")
             "screen_off" -> tr("Turned the screen off", "أطفأ الشاشة")
             "screen_readers" -> tr("Screen-reading apps are turned on: $extra", "تطبيقات قراءة الشاشة مفعّلة: $extra")
-            "start" -> if (web) tr("Started the exam (iPhone / web browser)", "بدأ الامتحان (آيفون / متصفح)")
+            "start" -> if (pc) tr("Started the exam (Windows PC)", "بدأ الامتحان (حاسوب ويندوز)")
+                else if (web) tr("Started the exam (iPhone / web browser)", "بدأ الامتحان (آيفون / متصفح)")
                 else tr("Started the exam", "بدأ الامتحان")
             "auto_submit" -> tr("Time over — answers submitted automatically", "انتهى الوقت — أُرسلت الإجابات تلقائيًا")
             "copy" -> tr("Tried to copy exam text", "حاول نسخ نص الامتحان")
             "translate" -> tr("Tried to translate the exam", "حاول ترجمة الامتحان")
             "paste" -> tr("Pasted text into a written answer", "لصق نصًا في إجابة كتابية")
+            "close_attempt" -> tr("Tried to close the exam window", "حاول إغلاق نافذة الامتحان")
+            "multi_display" -> tr("A second screen is connected to the computer", "شاشة ثانية موصولة بالحاسوب")
             else -> fallback.ifBlank { type }
         }
     }
@@ -278,7 +287,7 @@ object ExamServer {
             StudentView(
                 s.id, s.name, statusLabel(s, now), answeredCount(s), score(s),
                 s.violations, s.warnings, s.pinned, s.locked, ArrayList(s.events), s.web,
-                HashMap(s.texts), HashSet(s.writtenOk), s.writtenGraded
+                HashMap(s.texts), HashSet(s.writtenOk), s.writtenGraded, s.platform
             )
         }
     }
@@ -315,7 +324,12 @@ object ExamServer {
                 s.warnings.toString(),
                 s.events.filter { it.severity != "info" }
                     .joinToString(" | ") { "${fmt.format(Date(it.time))} ${it.text}" },
-                if (s.web) (if (arabic) "آيفون/متصفح" else "iPhone/browser") else "Android"
+                when (s.platform) {
+                    "windows" -> if (arabic) "حاسوب ويندوز" else "Windows PC"
+                    "pcweb" -> if (arabic) "متصفح حاسوب (غير مقفل)" else "PC browser (not locked)"
+                    "web" -> if (arabic) "آيفون/متصفح" else "iPhone/browser"
+                    else -> "Android"
+                }
             )
             for (i in 0 until total) {
                 if (cfg.questions[i].written) {
@@ -490,7 +504,12 @@ object ExamServer {
         val cfg = config ?: return err(tr("No exam is running", "لا يوجد امتحان مفتوح"))
         val name = body.optString("name").trim().take(60)
         val device = body.optString("device").trim().take(80)
-        val web = body.optString("client") == "web"
+        val client = body.optString("client")
+        val web = client == "web" || client == "windows"
+        val ua = body.optString("_ua")
+        // A computer's ordinary web browser instead of the locked Windows exam app (or a phone).
+        val pcBrowser = client == "web" && (ua.contains("Windows NT") || ua.contains("CrOS") ||
+            (ua.contains("Linux x86_64") && !ua.contains("Android")))
         if (name.isEmpty()) return err(tr("Please enter your name", "اكتب اسمك"))
         if (state == ExamState.ENDED) return err(tr("This exam has already ended", "انتهى هذا الامتحان"))
 
@@ -500,7 +519,10 @@ object ExamServer {
             if (existing.removed) return err(tr("Your teacher removed you from this exam", "استبعدك المعلم من هذا الامتحان"))
             if (existing.submitted) return err(tr("You already submitted this exam", "لقد سلّمت هذا الامتحان مسبقًا"))
             existing.name = name
-            if (web) existing.web = true
+            if (web) {
+                existing.web = true
+                if (existing.platform != "pcweb") existing.platform = body.optString("client")
+            }
             existing.lastSeen = System.currentTimeMillis()
             addEvent(
                 existing, "rejoin",
@@ -523,6 +545,7 @@ object ExamServer {
         val id = UUID.randomUUID().toString().replace("-", "").take(12)
         val s = StudentRec(id, name, device, qOrder, optOrder)
         s.web = web
+        if (web) s.platform = if (pcBrowser) "pcweb" else client
         val duplicate = students.values.any { !it.removed && it.name.equals(name, ignoreCase = true) }
         students[id] = s
         if (device.isNotEmpty()) byDevice[device] = id
@@ -531,6 +554,12 @@ object ExamServer {
         } else {
             addEvent(s, "join", "info", tr("Joined", "انضم"))
         }
+        if (pcBrowser) {
+            addEvent(s, "pc_browser", "warning", tr(
+                "Joined from a computer's web browser, not the locked exam app",
+                "انضم من متصفح حاسوب وليس من تطبيق الامتحان المقفل"
+            ))
+        }
         return ok().put("id", id).put("title", cfg.title).put("lang", cfg.lang)
     }
 
@@ -538,7 +567,11 @@ object ExamServer {
         val s = students[body.optString("id")] ?: return unknown()
         s.lastSeen = System.currentTimeMillis()
         s.pinned = body.optBoolean("pinned", false)
-        if (body.optString("client") == "web") s.web = true
+        val client = body.optString("client")
+        if (client == "web" || client == "windows") {
+            s.web = true
+            if (s.platform != "pcweb") s.platform = client
+        }
         if (s.removed) return statusOf(s)
         applyEvents(s, body.optJSONArray("events"))
         applyAnswers(s, body.optJSONObject("answers"))
@@ -628,12 +661,16 @@ object ExamServer {
                 val method = parts[0].uppercase()
                 val target = parts[1]
                 var contentLength = 0
+                var userAgent = ""
                 while (true) {
                     val line = readLine(input) ?: break
                     if (line.isEmpty()) break
                     val idx = line.indexOf(':')
                     if (idx > 0 && line.substring(0, idx).trim().equals("Content-Length", ignoreCase = true)) {
                         contentLength = line.substring(idx + 1).trim().toIntOrNull() ?: 0
+                    }
+                    if (idx > 0 && line.substring(0, idx).trim().equals("User-Agent", ignoreCase = true)) {
+                        userAgent = line.substring(idx + 1).trim().take(300)
                     }
                 }
                 if (contentLength < 0 || contentLength > 2_000_000) return
@@ -663,6 +700,7 @@ object ExamServer {
                         if (k.isNotEmpty() && !body.has(k)) body.put(k, v)
                     }
                 }
+                body.put("_ua", userAgent)
                 val response = try {
                     route(path, body)
                 } catch (e: Exception) {

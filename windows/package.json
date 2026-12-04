@@ -1,0 +1,52 @@
+{
+  "name": "offline-exam",
+  "productName": "Offline Exam",
+  "version": "1.0.0",
+  "description": "Offline multiple-choice and written exams over a local network, with cheating detection.",
+  "main": "src/main.js",
+  "author": "Dr. Joseph George Shenekji <dr.josephshenekji@gmail.com>",
+  "license": "UNLICENSED",
+  "scripts": {
+    "prepare-page": "node scripts/copy-page.js",
+    "start": "npm run prepare-page && electron .",
+    "dist": "npm run prepare-page && electron-builder --win nsis portable --x64 --publish never"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.offlineexam.windows",
+    "productName": "Offline Exam",
+    "copyright": "Developed by Dr. Joseph George Shenekji",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Offline Exam",
+      "artifactName": "OfflineExam-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "OfflineExam-Portable-${version}.${ext}"
+    }
+  }
+}

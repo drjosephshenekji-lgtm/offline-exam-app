@@ -99,11 +99,13 @@ class TeacherDashboardActivity : AppCompatActivity() {
                     "1. Students connect to the same Wi-Fi as this phone (your hotspot or the router). " +
                         "If their phone says \"No internet\", they choose \"Stay connected\".\n" +
                         "2. Android: open Offline Exam → I'm a student → type their name → scan this code.\n" +
-                        "3. iPhone: open the Camera, scan this code and tap the link. The exam opens in Safari.",
+                        "3. iPhone: open the Camera, scan this code and tap the link. The exam opens in Safari.\n" +
+                    "4. Windows PC: open Offline Exam → I'm a student → pick this teacher or type the address below.",
                     "1. يتصل الطلاب بنفس شبكة الواي فاي لهذا الهاتف (نقطة الاتصال أو الراوتر). " +
                         "إذا ظهر \"لا يوجد إنترنت\" يختارون \"البقاء متصلًا\".\n" +
                         "2. أندرويد: افتح التطبيق ← أنا طالب ← اكتب الاسم ← امسح هذا الرمز.\n" +
-                        "3. آيفون: افتح الكاميرا، امسح هذا الرمز واضغط الرابط. يفتح الامتحان في Safari."
+                        "3. آيفون: افتح الكاميرا، امسح هذا الرمز واضغط الرابط. يفتح الامتحان في Safari.\n" +
+                        "4. حاسوب ويندوز: افتح التطبيق ← أنا طالب ← اختر هذا المعلم أو اكتب العنوان أدناه."
                 ),
                 14f, C.GRAY
             ), 6
@@ -278,7 +280,9 @@ class TeacherDashboardActivity : AppCompatActivity() {
         if (s.status == "Submitted" && !s.writtenGraded && s.texts.values.any { it.isNotBlank() }) {
             detail.append(t(" · ✍ written to grade", " · ✍ إجابات كتابية للتصحيح"))
         }
-        if (s.web) detail.append(t(" · iPhone/Safari", " · آيفون/Safari"))
+        if (s.platform == "windows") detail.append(t(" · Windows PC", " · حاسوب ويندوز"))
+        else if (s.platform == "pcweb") detail.append(t(" · ⚠ PC browser (not locked)", " · ⚠ متصفح حاسوب (غير مقفل)"))
+        else if (s.web) detail.append(t(" · iPhone/Safari", " · آيفون/Safari"))
         else if (!s.pinned && (s.status == "Waiting" || s.status == "Answering")) detail.append(t(" · not pinned", " · غير مثبّت"))
         left.addView(label(detail.toString(), 13f, C.GRAY))
         row.addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -358,7 +362,8 @@ class TeacherDashboardActivity : AppCompatActivity() {
         val msg = StringBuilder()
         msg.append(t("Status: ", "الحالة: ") + ExamServer.statusText(s.status, Lang.ar) + "\n")
         msg.append(t("Answered: ${s.answered}   Score: ${s.score}\n", "أجاب: ${s.answered}   العلامة: ${s.score}\n"))
-        if (s.web) msg.append(t("Device: iPhone / web browser (screenshots can't be detected)\n\n", "الجهاز: آيفون / متصفح (لا يمكن كشف لقطات الشاشة)\n\n"))
+        if (s.platform == "windows") msg.append(t("Device: Windows PC (locked exam window)\n\n", "الجهاز: حاسوب ويندوز (نافذة امتحان مقفلة)\n\n"))
+        else if (s.web) msg.append(t("Device: iPhone / web browser (screenshots can't be detected)\n\n", "الجهاز: آيفون / متصفح (لا يمكن كشف لقطات الشاشة)\n\n"))
         else msg.append(t("Screen pinned: ", "الشاشة مثبّتة: ") + (if (s.pinned) t("yes", "نعم") else t("no", "لا")) + "\n\n")
         if (s.events.isEmpty()) msg.append(t("No events.", "لا توجد أحداث."))
         for (e in s.events.reversed()) {

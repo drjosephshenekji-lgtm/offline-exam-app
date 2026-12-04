@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offline Exam — Teacher</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #F3F5F9; color: #111827; font-family: "Segoe UI", Tahoma, "Simplified Arabic", Arial, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; background: #1E5AA8; color: #fff; padding: 10px 20px; }
+  header h1 { font-size: 19px; margin: 0; flex: 1; }
+  main { max-width: 1280px; margin: 0 auto; padding: 8px 20px 40px; }
+  .card { background: #fff; border: 1px solid #E5E7EB; border-radius: 14px; padding: 16px 18px; margin-top: 14px; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
+  label.f { display: block; font-size: 14px; color: #6B7280; font-weight: 600; margin: 10px 0 4px; }
+  input[type=text], input[type=number], textarea { width: 100%; font-size: 16px; padding: 10px 12px; border: 1px solid #D1D5DB; border-radius: 8px; font-family: inherit; background: #fff; }
+  textarea { min-height: 320px; line-height: 1.5; unicode-bidi: plaintext; resize: vertical; }
+  .muted { color: #6B7280; font-size: 14px; line-height: 1.55; white-space: pre-line; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .chk { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 15px; }
+  .chk input { width: 18px; height: 18px; }
+  button { border: 0; border-radius: 10px; padding: 11px 18px; font-size: 15px; color: #fff; background: #1E5AA8; cursor: pointer; font-family: inherit; }
+  button:hover { filter: brightness(1.08); }
+  button.green { background: #1E8E4E; } button.red { background: #C62828; } button.gray { background: #6B7280; }
+  button.light { background: rgba(255,255,255,.18); padding: 6px 14px; font-size: 14px; }
+  button.big { font-size: 17px; padding: 14px 22px; }
+  .ok { color: #1E8E4E; font-weight: 600; } .bad { color: #C62828; font-weight: 600; }
+  .thumbs { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+  .thumb { text-align: center; font-size: 12px; color: #6B7280; cursor: pointer; }
+  .thumb img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; border: 1px solid #E5E7EB; display: block; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr); gap: 14px; }
+  @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+  #timer { font-size: 44px; font-weight: 700; color: #1E5AA8; font-variant-numeric: tabular-nums; direction: ltr; display: inline-block; }
+  .students { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-top: 8px; }
+  .st { border: 1px solid #E5E7EB; border-radius: 10px; padding: 10px 12px; cursor: pointer; background: #fff; display: flex; gap: 8px; align-items: flex-start; }
+  .st:hover { border-color: #1E5AA8; }
+  .st .nm { font-weight: 700; font-size: 15px; unicode-bidi: plaintext; }
+  .st .dt { font-size: 13px; color: #6B7280; margin-top: 2px; }
+  .st .info { flex: 1; min-width: 0; }
+  .st.red { background: #FDECEC; } .st.orange { background: #FFF4E5; } .st.green { background: #E8F6EE; }
+  .badge { color: #fff; border-radius: 12px; padding: 2px 9px; font-weight: 700; font-size: 13px; white-space: nowrap; }
+  .badge.r { background: #C62828; } .badge.o { background: #E07B00; }
+  .alert { font-size: 14px; padding: 6px 0; border-bottom: 1px solid #F1F1F1; unicode-bidi: plaintext; }
+  #qr { width: 230px; height: 230px; display: block; margin: 10px auto 4px; }
+  .addr { text-align: center; font-size: 22px; font-weight: 700; direction: ltr; }
+  .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20; align-items: center; justify-content: center; padding: 20px; }
+  .modal .box { background: #fff; border-radius: 14px; padding: 20px; width: 100%; max-width: 620px; max-height: 88vh; overflow: auto; }
+  .modal .box h2 { margin-top: 0; }
+  .ev { font-size: 14px; padding: 4px 0; unicode-bidi: plaintext; }
+  .gq { border: 1px solid #E5E7EB; border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+  .gq .ans { background: #F9FAFB; border-radius: 8px; padding: 8px 10px; margin: 6px 0; white-space: pre-wrap; unicode-bidi: plaintext; }
+  .pick { display: block; width: 100%; text-align: start; background: #F3F5F9; color: #111827; margin: 6px 0; }
+  .credit { text-align: center; color: #6B7280; font-size: 13px; line-height: 1.5; margin-top: 30px; white-space: pre-line; direction: ltr; }
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #111827; color: #fff; padding: 10px 18px; border-radius: 10px; display: none; z-index: 30; font-size: 15px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="hTitle"></h1>
+  <button class="light" id="langBtn"></button>
+</header>
+<main>
+  <!-- ======================= SETUP ======================= -->
+  <section id="setup" style="display:none">
+    <div class="card">
+      <label class="f" id="lTitle"></label>
+      <input type="text" id="title" dir="auto">
+      <label class="f" id="lDur"></label>
+      <input type="number" id="duration" min="1" max="600" style="max-width:160px">
+    </div>
+    <div class="card">
+      <h2 id="lSettings"></h2>
+      <label class="chk"><input type="checkbox" id="shuffleQ"><span id="lShQ"></span></label>
+      <label class="chk"><input type="checkbox" id="shuffleA"><span id="lShA"></span></label>
+      <label class="chk"><input type="checkbox" id="pause"><span id="lPause"></span></label>
+      <label class="chk"><input type="checkbox" id="showScore"><span id="lShow"></span></label>
+      <label class="f" id="lExamLang"></label>
+      <div class="row">
+        <label class="chk"><input type="radio" name="examLang" id="langEn" value="en"> English</label>
+        <label class="chk"><input type="radio" name="examLang" id="langAr" value="ar"> العربية</label>
+      </div>
+    </div>
+    <div class="card">
+      <h2 id="lQuestions"></h2>
+      <p class="muted" id="qHelp"></p>
+      <textarea id="questions" dir="auto" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:10px">
+        <button id="btnPic"></button>
+        <button id="btnWritten"></button>
+        <button class="gray" id="btnCheck"></button>
+        <button class="gray" id="btnExample"></button>
+      </div>
+      <p id="result" class="muted"></p>
+      <div class="thumbs" id="thumbs"></div>
+    </div>
+    <div class="card">
+      <button class="green big" id="btnOpen"></button>
+      <p class="muted" id="netHelp"></p>
+    </div>
+  </section>
+
+  <!-- ======================= DASHBOARD ======================= -->
+  <section id="dash" style="display:none">
+    <div class="grid">
+      <div>
+        <div class="card">
+          <h2 id="dTitle"></h2>
+          <div class="muted" id="dSub"></div>
+          <div style="margin-top:8px;font-weight:700" id="dState"></div>
+          <div id="timer"></div>
+          <div class="muted" id="dCounts"></div>
+          <div class="row" style="margin-top:12px" id="controls"></div>
+        </div>
+        <div class="card">
+          <h2 id="lStudents"></h2>
+          <div class="students" id="students"></div>
+        </div>
+      </div>
+      <div>
+        <div class="card">
+          <h2 id="lJoin"></h2>
+          <img id="qr" alt="">
+          <div class="addr" id="addr"></div>
+          <div class="row" style="justify-content:center;margin-top:8px"><button class="gray" id="btnNextAddr"></button></div>
+          <p class="muted" id="joinHelp"></p>
+        </div>
+        <div class="card">
+          <h2 id="lAlerts"></h2>
+          <div id="alerts"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <div class="credit">Developed by Dr. Joseph George Shenekji
+PhD in Biotechnology Engineering
+dr.josephshenekji@gmail.com</div>
+</main>
+
+<div class="modal" id="modal"><div class="box" id="modalBox"></div></div>
+<input type="file" id="file" accept="image/*" style="display:none">
+<div id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+  var lang = new URLSearchParams(location.search).get("lang") === "ar" ? "ar" : "en";
+  var AR = lang === "ar";
+  function t(en, ar) { return AR ? ar : en; }
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function toast(msg) { var b = $("toast"); b.textContent = msg; b.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(function () { b.style.display = "none"; }, 3500); }
+  function api(path, body) {
+    return fetch(path, body === undefined ? { cache: "no-store" } : { method: "POST", body: JSON.stringify(body) }).then(function (r) { return r.json(); });
+  }
+  var LETTERS_AR = ["أ", "ب", "ج", "د", "هـ", "و", "ز", "ح"];
+  var STATUS_AR = { Removed: "مُستبعد", Submitted: "سلّم", Offline: "غير متصل", Paused: "موقوف", Waiting: "بانتظار البدء", Answering: "يجيب" };
+  var ICON = { Waiting: "⏳", Answering: "✏️", Paused: "⏸", Submitted: "✅", Offline: "📵", Removed: "🚫" };
+  var SAMPLE = null, SAMPLE_AR = null;
+
+  document.documentElement.lang = lang;
+  document.documentElement.dir = AR ? "rtl" : "ltr";
+  $("hTitle").textContent = t("Offline Exam — Teacher", "الامتحان دون إنترنت — المعلم");
+  $("langBtn").textContent = AR ? "English" : "العربية";
+  $("langBtn").onclick = function () { location.search = "?lang=" + (AR ? "en" : "ar"); };
+
+  // ---------------------------------------------------------------- texts
+  $("lTitle").textContent = t("Exam title", "عنوان الامتحان");
+  $("lDur").textContent = t("Time limit (minutes)", "المدة (بالدقائق)");
+  $("lSettings").textContent = t("Settings", "الإعدادات");
+  $("lShQ").textContent = t("Shuffle question order for each student", "ترتيب عشوائي للأسئلة لكل طالب");
+  $("lShA").textContent = t("Shuffle answer order for each student", "ترتيب عشوائي للإجابات لكل طالب");
+  $("lPause").textContent = t("Pause a student's exam when they cheat (you unlock it)", "إيقاف امتحان الطالب عند الغش (وأنت تفتحه)");
+  $("lShow").textContent = t("Show students their score after they submit", "إظهار العلامة للطالب بعد التسليم");
+  $("lExamLang").textContent = t("Exam language (students' screens, alerts and results)", "لغة الامتحان (شاشات الطلاب والتنبيهات والنتائج)");
+  $("lQuestions").textContent = t("Questions", "الأسئلة");
+  $("qHelp").textContent = t(
+    "Write each question, then its answers on separate lines starting with a) b) c) d). Put a star * after the correct answer. Leave a blank line between questions.\n" +
+    "Pictures: click \"Add picture\" and choose the question. A line like [img:img_123.jpg] appears under it — don't change that line.\n" +
+    "Written answers: put the line [written] under a question (no a) b) answers). You can add a model answer: [written: expected answer].\n" +
+    "Tip: ask Claude or Gemini to write multiple-choice questions in this format, then paste them here.",
+    "اكتب كل سؤال، ثم إجاباته في أسطر منفصلة تبدأ بـ أ) ب) ج) د). ضع نجمة * بعد الإجابة الصحيحة. اترك سطرًا فارغًا بين الأسئلة.\n" +
+    "الصور: اضغط \"إضافة صورة\" واختر السؤال. سيظهر تحته سطر مثل [img:img_123.jpg] — لا تغيّر هذا السطر.\n" +
+    "الإجابة الكتابية: ضع السطر [كتابي] تحت السؤال (دون إجابات أ) ب)). ويمكنك إضافة إجابة نموذجية: [كتابي: الإجابة المتوقعة].\n" +
+    "نصيحة: اطلب من Claude أو Gemini كتابة أسئلة اختيار من متعدد بهذا الشكل ثم الصقها هنا.");
+  $("btnPic").textContent = t("🖼  Add picture to a question", "🖼  إضافة صورة لسؤال");
+  $("btnWritten").textContent = t("✍  Add written-answer question", "✍  إضافة سؤال بإجابة كتابية");
+  $("btnCheck").textContent = t("Check questions", "فحص الأسئلة");
+  $("btnExample").textContent = t("Load example", "تحميل مثال");
+  $("btnOpen").textContent = t("Open exam session ▶", "فتح جلسة الامتحان ◀");
+  $("netHelp").textContent = t(
+    "Before opening: connect this computer to the classroom Wi-Fi router or lab network, or turn on Windows Mobile hotspot (Settings → Network → Mobile hotspot, up to 8 devices). " +
+    "If Windows Firewall asks, click \"Allow\" so students can reach this computer.",
+    "قبل الفتح: صِل هذا الحاسوب براوتر الصف أو شبكة المخبر، أو شغّل نقطة الاتصال في ويندوز (الإعدادات ← الشبكة ← نقطة الاتصال المحمولة، حتى 8 أجهزة). " +
+    "إذا ظهرت رسالة جدار حماية ويندوز فاضغط \"سماح\" ليتمكن الطلاب من الوصول إلى هذا الحاسوب.");
+  $("lStudents").textContent = t("Students (click a name for details)", "الطلاب (اضغط على الاسم للتفاصيل)");
+  $("lJoin").textContent = t("How students join", "كيف ينضم الطلاب");
+  $("btnNextAddr").textContent = t("Try other address", "عنوان آخر");
+  $("joinHelp").textContent = t(
+    "Students connect to the same Wi-Fi / network as this computer. If their phone says \"No internet\", they choose \"Stay connected\".\n" +
+    "• Android: Offline Exam app → I'm a student → name → scan this code.\n" +
+    "• iPhone: Camera → scan this code → tap the link (opens in Safari).\n" +
+    "• Windows PC: Offline Exam → I'm a student → pick this teacher from the list, or type the address.",
+    "يتصل الطلاب بنفس شبكة هذا الحاسوب. إذا ظهر \"لا يوجد إنترنت\" يختارون \"البقاء متصلًا\".\n" +
+    "• أندرويد: تطبيق الامتحان ← أنا طالب ← الاسم ← امسح هذا الرمز.\n" +
+    "• آيفون: الكاميرا ← امسح الرمز ← اضغط الرابط (يفتح في Safari).\n" +
+    "• حاسوب ويندوز: تطبيق الامتحان ← أنا طالب ← اختر هذا المعلم من القائمة أو اكتب العنوان.");
+  $("lAlerts").textContent = t("🚨 Alerts", "🚨 التنبيهات");
+
+  // ---------------------------------------------------------------- modal
+  function openModal(build) {
+    var box = $("modalBox"); box.innerHTML = "";
+    build(box);
+    $("modal").style.display = "flex";
+  }
+  function closeModal() { $("modal").style.display = "none"; }
+  $("modal").onclick = function (e) { if (e.target === $("modal")) closeModal(); };
+  function confirmBox(title, msg, okText, okClass, onOk) {
+    openModal(function (b) {
+      b.appendChild(el("h2", null, title));
+      if (msg) b.appendChild(el("p", "muted", msg));
+      var r = el("div", "row");
+      var ok = el("button", okClass || "", okText); ok.onclick = function () { closeModal(); onOk(); };
+      var no = el("button", "gray", t("Cancel", "إلغاء")); no.onclick = closeModal;
+      r.appendChild(ok); r.appendChild(no); b.appendChild(r);
+    });
+  }
+
+  // ---------------------------------------------------------------- setup
+  var saved = {};
+  function collect() {
+    return {
+      title: $("title").value, duration: $("duration").value, questions: $("questions").value,
+      shuffleQ: $("shuffleQ").checked, shuffleA: $("shuffleA").checked, pause: $("pause").checked,
+      showScore: $("showScore").checked, examLang: $("langAr").checked ? "ar" : "en", uiLang: lang
+    };
+  }
+  function fillSetup(s) {
+    $("title").value = s.title || t("My exam", "امتحاني");
+    $("duration").value = s.duration || 20;
+    $("questions").value = s.questions || (AR ? SAMPLE_AR : SAMPLE);
+    $("shuffleQ").checked = s.shuffleQ !== false;
+    $("shuffleA").checked = s.shuffleA !== false;
+    $("pause").checked = s.pause !== false;
+    $("showScore").checked = !!s.showScore;
+    var el2 = s.examLang || lang;
+    $("langAr").checked = el2 === "ar"; $("langEn").checked = el2 !== "ar";
+  }
+  var saveTimer = null;
+  function autosave() { clearTimeout(saveTimer); saveTimer = setTimeout(function () { api("/admin/settings", collect()); }, 800); }
+  ["title", "duration", "questions"].forEach(function (id) { $(id).addEventListener("input", autosave); });
+  ["shuffleQ", "shuffleA", "pause", "showScore", "langAr", "langEn"].forEach(function (id) { $(id).addEventListener("change", autosave); });
+
+  function parse() { return api("/admin/parse", { text: $("questions").value, uiLang: lang }); }
+
+  function check() {
+    return parse().then(function (r) {
+      var res = $("result"), th = $("thumbs");
+      th.innerHTML = "";
+      var missingIdx = (r.missing || []).findIndex(function (m) { return !!m; });
+      if (r.error) { res.className = "bad"; res.textContent = "❌ " + r.error; return r; }
+      if (missingIdx >= 0) {
+        res.className = "bad";
+        res.textContent = "❌ " + t("Question " + (missingIdx + 1) + ": its picture is missing on this computer. Add the picture again, or delete the line [img:" + r.missing[missingIdx] + "].",
+          "السؤال " + (missingIdx + 1) + ": صورته غير موجودة على هذا الحاسوب. أضف الصورة من جديد أو احذف السطر [img:" + r.missing[missingIdx] + "].");
+        return r;
+      }
+      var withImg = r.questions.filter(function (q) { return q.image; }).length;
+      var written = r.questions.filter(function (q) { return q.written; }).length;
+      var extras = [];
+      if (withImg) extras.push(t(withImg + " with pictures", withImg + " بصور"));
+      if (written) extras.push(t(written + " written", written + " كتابية"));
+      res.className = "ok";
+      res.textContent = t("✅ " + r.questions.length + " questions ready", "✅ " + r.questions.length + " سؤالًا جاهزًا") + (extras.length ? " (" + extras.join(t(", ", "، ")) + ")" : "");
+      r.questions.forEach(function (q, i) {
+        if (!q.image) return;
+        var d = el("div", "thumb");
+        var im = el("img"); im.src = "/img/" + q.image; d.appendChild(im);
+        d.appendChild(el("div", null, t("Q" + (i + 1), "س" + (i + 1))));
+        d.onclick = function () { openModal(function (b) { var big = el("img"); big.src = "/img/" + q.image; big.style.maxWidth = "100%"; b.appendChild(big); var c = el("button", "gray", t("Close", "إغلاق")); c.onclick = closeModal; b.appendChild(el("div")).appendChild(c); }); };
+        th.appendChild(d);
+      });
+      return r;
+    });
+  }
+  $("btnCheck").onclick = check;
+  $("btnExample").onclick = function () {
+    confirmBox(t("Load example?", "تحميل مثال؟"), t("This replaces the questions you typed with example questions.", "سيستبدل هذا أسئلتك بأسئلة مثال."), t("Replace", "استبدال"), "", function () {
+      $("questions").value = $("langAr").checked ? SAMPLE_AR : SAMPLE; autosave(); check();
+    });
+  };
+  $("btnWritten").onclick = function () {
+    parse().then(function (r) {
+      var n = (r.questions ? r.questions.length : 0) + 1;
+      var ar = $("langAr").checked;
+      var q = n + ". " + (ar ? "اكتب سؤالك هنا" : "Write your question here");
+      var cur = $("questions").value.replace(/\s+$/, "");
+      var start = cur.length + (cur ? 2 : 0);
+      $("questions").value = cur + (cur ? "\n\n" : "") + q + "\n" + (ar ? "[كتابي]" : "[written]");
+      var ta = $("questions"); ta.focus(); ta.setSelectionRange(start + (n + ". ").length, start + q.length);
+      autosave(); check();
+    });
+  };
+
+  // pictures
+  var pendingQ = -1;
+  $("btnPic").onclick = function () {
+    parse().then(function (r) {
+      if (r.error) { check(); return; }
+      openModal(function (b) {
+        b.appendChild(el("h2", null, t("Add a picture to which question?", "إضافة صورة لأي سؤال؟")));
+        r.questions.forEach(function (q, i) {
+          var btn = el("button", "pick", (q.image ? "🖼 " : "") + (i + 1) + ". " + q.text.replace(/\n/g, " ").slice(0, 80));
+          btn.onclick = function () {
+            if (q.image) {
+              b.innerHTML = "";
+              b.appendChild(el("h2", null, t("Question " + (i + 1) + " has a picture", "السؤال " + (i + 1) + " فيه صورة")));
+              var r2 = el("div", "row");
+              var rep = el("button", "", t("Replace", "استبدال")); rep.onclick = function () { closeModal(); pick(i); };
+              var del = el("button", "red", t("Remove", "حذف")); del.onclick = function () { closeModal(); removeImageLine(i); };
+              var no = el("button", "gray", t("Cancel", "إلغاء")); no.onclick = closeModal;
+              r2.appendChild(rep); r2.appendChild(del); r2.appendChild(no); b.appendChild(r2);
+            } else { closeModal(); pick(i); }
+          };
+          b.appendChild(btn);
+        });
+        var no = el("button", "gray", t("Cancel", "إلغاء")); no.onclick = closeModal; b.appendChild(no);
+      });
+    });
+  };
+  function pick(i) { pendingQ = i; $("file").value = ""; $("file").click(); }
+  $("file").onchange = function () {
+    var f = $("file").files[0]; if (!f || pendingQ < 0) return;
+    $("result").className = "muted"; $("result").textContent = t("Preparing the picture…", "جارٍ تجهيز الصورة…");
+    var img = new Image();
+    img.onload = function () {
+      var max = 1280, s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      var w = Math.max(1, Math.round(img.naturalWidth * s)), h = Math.max(1, Math.round(img.naturalHeight * s));
+      var c = document.createElement("canvas"); c.width = w; c.height = h;
+      var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(img.src);
+      api("/admin/image", { dataUrl: c.toDataURL("image/jpeg", 0.82) }).then(function (r) {
+        if (r.ok) setImageLine(pendingQ, r.name);
+        else { $("result").className = "bad"; $("result").textContent = t("❌ Couldn't read that picture.", "❌ تعذّرت قراءة الصورة."); }
+      });
+    };
+    img.onerror = function () { $("result").className = "bad"; $("result").textContent = t("❌ Couldn't read that picture. Try another one.", "❌ تعذّرت قراءة الصورة. جرّب صورة أخرى."); };
+    img.src = URL.createObjectURL(f);
+  };
+  function setImageLine(q, name) {
+    parse().then(function (r) {
+      if (r.error || q >= r.questions.length) { toast(t("The questions changed. Choose the question again.", "تغيّرت الأسئلة. اختر السؤال من جديد.")); return; }
+      var lines = $("questions").value.split(/\r?\n/);
+      if (r.imageLines[q] >= 0) lines[r.imageLines[q]] = "[img:" + name + "]";
+      else lines.splice(Math.min(Math.max(r.insertLines[q], 0), lines.length), 0, "[img:" + name + "]");
+      $("questions").value = lines.join("\n"); autosave(); check();
+    });
+  }
+  function removeImageLine(q) {
+    parse().then(function (r) {
+      if (r.error || q >= r.questions.length || r.imageLines[q] < 0) return;
+      var lines = $("questions").value.split(/\r?\n/); lines.splice(r.imageLines[q], 1);
+      $("questions").value = lines.join("\n"); autosave(); check();
+    });
+  }
+
+  $("btnOpen").onclick = function () {
+    check().then(function (r) {
+      if (r.error) return;
+      api("/admin/open", collect()).then(function (o) {
+        if (!o.ok) { openModal(function (b) { b.appendChild(el("h2", null, t("Fix the questions first", "صحّح الأسئلة أولًا"))); b.appendChild(el("p", "muted", o.error)); var c = el("button", "", t("OK", "حسنًا")); c.onclick = closeModal; b.appendChild(c); }); return; }
+        refresh();
+      });
+    });
+  };
+
+  // ---------------------------------------------------------------- dashboard
+  var addresses = [], addrIndex = 0, lastSig = "", lastAlertSeq = -1, lastViolationSeq = -1, lastState = null, lastQr = "";
+  var students = [], questions = [], info = null;
+
+  function beep() {
+    try {
+      var ctx = beep.ctx || (beep.ctx = new (window.AudioContext || window.webkitAudioContext)());
+      var o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.25, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+      o.start(); o.stop(ctx.currentTime + 0.4);
+    } catch (e) {}
+  }
+  function fmt(sec) { var m = Math.floor(sec / 60), s = sec % 60; return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s; }
+  function hhmmss(ts) { var d = new Date(ts); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(function (n) { return (n < 10 ? "0" : "") + n; }).join(":"); }
+  function statusText(s) { return AR ? (STATUS_AR[s] || s) : s; }
+  function action(a, extra) { var b = { action: a }; for (var k in extra || {}) b[k] = extra[k]; return api("/admin/action", b).then(refresh); }
+
+  function showAddress() {
+    if (!addresses.length) {
+      $("qr").style.display = "none";
+      $("addr").textContent = t("No network found. Connect to Wi-Fi or turn on the hotspot.", "لا توجد شبكة. اتصل بالواي فاي أو شغّل نقطة الاتصال.");
+      $("btnNextAddr").style.display = "none";
+      return;
+    }
+    if (addrIndex >= addresses.length) addrIndex = 0;
+    var a = addresses[addrIndex].addr;
+    $("addr").textContent = a;
+    $("btnNextAddr").style.display = addresses.length > 1 ? "" : "none";
+    if (lastQr !== a) { lastQr = a; $("qr").src = "/admin/qr?text=" + encodeURIComponent("http://" + a + "/"); }
+    $("qr").style.display = "block";
+  }
+  $("btnNextAddr").onclick = function () { addrIndex = (addrIndex + 1) % Math.max(1, addresses.length); showAddress(); };
+
+  function buildControls(state) {
+    var c = $("controls"); c.innerHTML = "";
+    function b(text, cls, fn) { var x = el("button", cls, text); x.onclick = fn; c.appendChild(x); }
+    if (state === "WAITING") {
+      b(t("▶  Start exam now", "▶  ابدأ الامتحان الآن"), "green big", function () {
+        var n = students.filter(function (s) { return s.status === "Waiting"; }).length;
+        confirmBox(t("Start the exam?", "بدء الامتحان؟"), t(n + " student(s) are waiting. The timer starts now. Late students can still join.", n + " طالب بانتظار البدء. يبدأ المؤقت الآن، ويمكن للمتأخرين الانضمام."), t("Start", "ابدأ"), "green", function () { action("start"); });
+      });
+    } else if (state === "RUNNING") {
+      b(t("+5 minutes", "+5 دقائق"), "", function () { action("add5"); toast(t("Added 5 minutes", "أُضيفت 5 دقائق")); });
+      b(t("■  End exam now", "■  أنهِ الامتحان الآن"), "red", function () {
+        confirmBox(t("End the exam now?", "إنهاء الامتحان الآن؟"), t("Everyone's saved answers will be submitted and the exam closes for all students.", "ستُرسل الإجابات المحفوظة لكل الطلاب ويُغلق الامتحان للجميع."), t("End exam", "إنهاء"), "red", function () { action("end"); });
+      });
+    } else {
+      c.appendChild(el("span", "ok", t("Exam finished. All answers are collected.", "انتهى الامتحان. جُمعت كل الإجابات.")));
+    }
+    b(t("📥  Save results (Excel)", "📥  حفظ النتائج (Excel)"), "gray", saveCsv);
+    b(t("Close session", "إغلاق الجلسة"), "gray", function () {
+      confirmBox(t("Close this exam session?", "إغلاق جلسة الامتحان؟"), t("Students will be disconnected and the results will be cleared. Save the results first if you need them.", "سينقطع اتصال الطلاب وتُمسح النتائج. احفظ النتائج أولًا إن كنت تحتاجها."), t("Close session", "إغلاق الجلسة"), "red", function () {
+        api("/admin/close", {}).then(function () { lastState = null; lastSig = ""; refresh(); });
+      });
+    });
+  }
+  function saveCsv() {
+    var d = new Date(), pad = function (n) { return (n < 10 ? "0" : "") + n; };
+    var a = el("a"); a.href = "/admin/csv"; a.download = "exam_results_" + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "_" + pad(d.getHours()) + "-" + pad(d.getMinutes()) + ".csv";
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  function studentCard(s) {
+    var total = info.totalQuestions;
+    var cls = "st";
+    if (s.status === "Paused" || s.violations > 0) cls += " red";
+    else if (s.status === "Offline" || s.warnings > 0) cls += " orange";
+    else if (s.status === "Submitted") cls += " green";
+    var d = el("div", cls);
+    var inf = el("div", "info");
+    inf.appendChild(el("div", "nm", s.name));
+    var det = (ICON[s.status] || "•") + " " + statusText(s.status);
+    if (info.state !== "WAITING") det += t(" · " + s.answered + "/" + total + " answered", " · أجاب " + s.answered + "/" + total);
+    if (s.status === "Submitted") det += t(" · score " + s.score + "/" + total, " · العلامة " + s.score + "/" + total);
+    if (s.platform === "windows") det += t(" · Windows PC", " · حاسوب ويندوز");
+    else if (s.platform === "pcweb") det += t(" · ⚠ PC browser (not locked)", " · ⚠ متصفح حاسوب (غير مقفل)");
+    else if (s.web) det += t(" · iPhone/Safari", " · آيفون/Safari");
+    else if (!s.pinned && (s.status === "Waiting" || s.status === "Answering")) det += t(" · not pinned", " · غير مثبّت");
+    if (s.status === "Submitted" && !s.writtenGraded && Object.keys(s.texts).some(function (k) { return s.texts[k].trim(); })) det += t(" · ✍ written to grade", " · ✍ إجابات كتابية للتصحيح");
+    inf.appendChild(el("div", "dt", det));
+    d.appendChild(inf);
+    var n = s.violations + s.warnings;
+    if (n) d.appendChild(el("span", "badge " + (s.violations ? "r" : "o"), "⚠ " + n));
+    d.onclick = function () { showStudent(s.id); };
+    return d;
+  }
+
+  function showStudent(id) {
+    var s = students.find(function (x) { return x.id === id; }); if (!s) return;
+    openModal(function (b) {
+      b.appendChild(el("h2", null, s.name));
+      b.appendChild(el("div", "muted", t("Status: ", "الحالة: ") + statusText(s.status) + "\n" + t("Answered: " + s.answered + "   Score: " + s.score, "أجاب: " + s.answered + "   العلامة: " + s.score) + "\n" +
+        (s.platform === "windows" ? t("Device: Windows PC (locked exam window)", "الجهاز: حاسوب ويندوز (نافذة امتحان مقفلة)")
+          : s.web ? t("Device: iPhone / web browser (screenshots can't be detected)", "الجهاز: آيفون / متصفح (لا يمكن كشف لقطات الشاشة)")
+          : t("Screen pinned: ", "الشاشة مثبّتة: ") + (s.pinned ? t("yes", "نعم") : t("no", "لا")))));
+      var evs = el("div"); evs.style.margin = "10px 0";
+      if (!s.events.length) evs.appendChild(el("div", "ev", t("No events.", "لا توجد أحداث.")));
+      s.events.slice().reverse().forEach(function (e) {
+        evs.appendChild(el("div", "ev", (e.severity === "violation" ? "🔴" : e.severity === "warning" ? "🟠" : "⚪") + " " + hhmmss(e.time) + "  " + e.text));
+      });
+      b.appendChild(evs);
+      var r = el("div", "row");
+      if (s.locked) { var u = el("button", "green", t("Unlock exam", "فتح الامتحان")); u.onclick = function () { closeModal(); action("unlock", { id: id }); }; r.appendChild(u); }
+      if (info.hasWritten) { var gb = el("button", "", t("✍ Grade written answers", "✍ تصحيح الإجابات الكتابية")); gb.onclick = function () { grade(id); }; r.appendChild(gb); }
+      if (s.status !== "Removed") {
+        var rm = el("button", "red", t("Remove", "استبعاد"));
+        rm.onclick = function () { confirmBox(t("Remove " + s.name + "?", "استبعاد " + s.name + "؟"), t("Their exam will close. They won't be able to rejoin from the same device.", "سيُغلق امتحانه ولن يستطيع الانضمام من نفس الجهاز."), t("Remove", "استبعاد"), "red", function () { action("remove", { id: id }); }); };
+        r.appendChild(rm);
+      }
+      var c = el("button", "gray", t("Close", "إغلاق")); c.onclick = closeModal; r.appendChild(c);
+      b.appendChild(r);
+    });
+  }
+
+  function grade(id) {
+    var s = students.find(function (x) { return x.id === id; }); if (!s) return;
+    openModal(function (b) {
+      b.appendChild(el("h2", null, t(s.name + ": tick the correct answers", s.name + ": علّم الإجابات الصحيحة")));
+      var boxes = [];
+      questions.forEach(function (q, i) {
+        if (!q.written) return;
+        var d = el("div", "gq");
+        d.appendChild(el("div", null, t("Q" + (i + 1) + ": ", "س" + (i + 1) + ": ") + q.text));
+        if (q.model) d.appendChild(el("div", "muted", t("Model answer: ", "الإجابة النموذجية: ") + q.model));
+        d.appendChild(el("div", "ans", (s.texts[i] || "").trim() || t("(no answer)", "(بلا إجابة)")));
+        var lab = el("label", "chk"); var cb = el("input"); cb.type = "checkbox"; cb.checked = s.writtenOk.indexOf(i) >= 0;
+        lab.appendChild(cb); lab.appendChild(el("span", null, t("Correct", "صحيحة"))); d.appendChild(lab);
+        boxes.push({ i: i, cb: cb });
+        b.appendChild(d);
+      });
+      var r = el("div", "row");
+      var sv = el("button", "green", t("Save", "حفظ"));
+      sv.onclick = function () {
+        closeModal();
+        action("grade", { id: id, correct: boxes.filter(function (x) { return x.cb.checked; }).map(function (x) { return x.i; }) });
+        toast(t("Saved. Score updated.", "حُفظ التصحيح وتحدّثت العلامة."));
+      };
+      var no = el("button", "gray", t("Cancel", "إلغاء")); no.onclick = closeModal;
+      r.appendChild(sv); r.appendChild(no); b.appendChild(r);
+    });
+  }
+
+  function renderDash(d) {
+    info = d.info; students = d.students; questions = d.questions;
+    var newAddr = JSON.stringify(d.addresses.map(function (a) { return a.addr; }));
+    if (newAddr !== JSON.stringify(addresses.map(function (a) { return a.addr; }))) { addresses = d.addresses; addrIndex = 0; }
+    showAddress();
+    $("dTitle").textContent = info.title;
+    $("dSub").textContent = t(info.totalQuestions + " questions · " + info.durationMin + " minutes", info.totalQuestions + " سؤالًا · " + info.durationMin + " دقيقة");
+    var tm = $("timer");
+    if (info.state === "WAITING") { $("dState").textContent = t("🟡 Waiting — students can join now", "🟡 بانتظار البدء — يمكن للطلاب الانضمام الآن"); tm.textContent = info.durationMin + ":00"; tm.style.color = "#6B7280"; }
+    else if (info.state === "RUNNING") {
+      $("dState").textContent = t("🟢 Exam running", "🟢 الامتحان جارٍ");
+      if (info.remainingSec <= 0) { tm.textContent = t("Time over…", "انتهى الوقت…"); tm.style.color = "#C62828"; }
+      else { tm.textContent = fmt(info.remainingSec); tm.style.color = info.remainingSec < 60 ? "#C62828" : "#1E5AA8"; }
+    } else { $("dState").textContent = t("🔴 Exam finished", "🔴 انتهى الامتحان"); tm.textContent = "00:00"; tm.style.color = "#6B7280"; }
+    if (info.state !== lastState) {
+      if (info.state === "ENDED" && lastState) toast(t("Exam finished. Results saved in Documents\\OfflineExam.", "انتهى الامتحان. حُفظت النتائج في المستندات\\OfflineExam."));
+      lastState = info.state; buildControls(info.state);
+    }
+    var online = students.filter(function (s) { return s.status === "Waiting" || s.status === "Answering" || s.status === "Paused"; }).length;
+    var submitted = students.filter(function (s) { return s.status === "Submitted"; }).length;
+    $("dCounts").textContent = t("Joined " + students.length + "  ·  Connected " + online + "  ·  Submitted " + submitted,
+      "انضم " + students.length + "  ·  متصل " + online + "  ·  سلّم " + submitted);
+    var sig = JSON.stringify(students.map(function (s) { return [s.id, s.name, s.status, s.answered, s.score, s.violations, s.warnings, s.pinned, s.platform, s.writtenGraded]; })) + info.state;
+    if (sig !== lastSig) {
+      lastSig = sig;
+      var box = $("students"); box.innerHTML = "";
+      if (!students.length) box.appendChild(el("div", "muted", t("No students yet.", "لا يوجد طلاب بعد.")));
+      students.forEach(function (s) { box.appendChild(studentCard(s)); });
+    }
+    if (info.alertSeq !== lastAlertSeq) {
+      lastAlertSeq = info.alertSeq;
+      var ab = $("alerts"); ab.innerHTML = "";
+      if (!d.alerts.length) ab.appendChild(el("div", "muted", t("No alerts. 👍", "لا توجد تنبيهات. 👍")));
+      d.alerts.slice(-20).reverse().forEach(function (a) {
+        ab.appendChild(el("div", "alert", (a.severity === "violation" ? "🔴 " : "🟠 ") + hhmmss(a.time) + "  " + a.name + ": " + a.text));
+      });
+    }
+    if (info.violationSeq !== lastViolationSeq) { if (lastViolationSeq >= 0 && info.violationSeq > lastViolationSeq) beep(); lastViolationSeq = info.violationSeq; }
+  }
+
+  var view = "";
+  function refresh() {
+    return api("/admin/state").then(function (d) {
+      if (d.info.session) {
+        if (view !== "dash") { view = "dash"; $("setup").style.display = "none"; $("dash").style.display = "block"; lastSig = ""; lastAlertSeq = -1; lastState = null; }
+        renderDash(d);
+      } else if (view !== "setup") {
+        view = "setup"; $("dash").style.display = "none"; $("setup").style.display = "block";
+        api("/admin/settings").then(function (s) { saved = s || {}; fillSetup(saved); check(); });
+      }
+    }).catch(function () {});
+  }
+
+  api("/admin/parse", { text: "", uiLang: lang }).then(function () {
+    // samples come from the parser so both apps stay identical
+    return fetch("/admin/samples").then(function (r) { return r.json(); }).catch(function () { return {}; });
+  }).then(function (s) {
+    SAMPLE = s.en || ""; SAMPLE_AR = s.ar || "";
+    refresh();
+    setInterval(refresh, 1000);
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'">
+<title>Offline Exam</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #F3F5F9; color: #111827; font-family: "Segoe UI", Tahoma, "Simplified Arabic", Arial, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 18px 22px 30px; }
+  .top { display: flex; justify-content: flex-end; }
+  h1 { font-size: 30px; margin: 10px 0 4px; }
+  .muted { color: #6B7280; font-size: 15px; line-height: 1.55; white-space: pre-line; }
+  .card { background: #fff; border: 1px solid #E5E7EB; border-radius: 14px; padding: 16px 18px; margin-top: 16px; }
+  h2 { font-size: 18px; margin: 0 0 8px; }
+  button { border: 0; border-radius: 10px; padding: 13px 20px; font-size: 16px; color: #fff; background: #1E5AA8; cursor: pointer; font-family: inherit; }
+  button:hover { filter: brightness(1.08); }
+  button.green { background: #1E8E4E; } button.gray { background: #6B7280; } button.small { padding: 7px 14px; font-size: 14px; }
+  .big { display: block; width: 100%; font-size: 18px; padding: 16px; margin-top: 12px; }
+  input { width: 100%; font-size: 17px; padding: 11px 12px; border: 1px solid #D1D5DB; border-radius: 8px; font-family: inherit; direction: ltr; }
+  .row { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+  .row input { flex: 1; }
+  .t { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid #E5E7EB; border-radius: 10px; padding: 10px 12px; margin-top: 8px; }
+  .t .nm { font-weight: 700; unicode-bidi: plaintext; }
+  .t .ad { color: #6B7280; font-size: 13px; direction: ltr; }
+  .err { color: #C62828; font-size: 15px; margin-top: 8px; white-space: pre-line; }
+  .credit { text-align: center; color: #6B7280; font-size: 13px; line-height: 1.5; margin-top: 28px; white-space: pre-line; direction: ltr; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><button class="gray small" id="langBtn"></button></div>
+  <h1 id="h"></h1>
+  <p class="muted" id="intro"></p>
+
+  <div id="choose">
+    <button class="big" id="btnTeacher"></button>
+    <button class="big green" id="btnStudent"></button>
+  </div>
+
+  <div id="student" style="display:none">
+    <div class="card">
+      <h2 id="sH"></h2>
+      <p class="muted" id="sHelp"></p>
+      <div class="row"><button class="small" id="btnScan"></button><span class="muted" id="scanState"></span></div>
+      <div id="list"></div>
+      <h2 style="margin-top:18px" id="mH"></h2>
+      <div class="row"><input id="addr" placeholder="192.168.1.10:8080"><button class="green" id="btnJoin"></button></div>
+      <div class="err" id="err"></div>
+    </div>
+    <button class="gray small" style="margin-top:12px" id="btnBack"></button>
+  </div>
+
+  <div class="card">
+    <h2 id="howH"></h2>
+    <p class="muted" id="how"></p>
+  </div>
+  <div class="credit">Developed by Dr. Joseph George Shenekji
+PhD in Biotechnology Engineering
+dr.josephshenekji@gmail.com</div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var savedLang = null;
+  try { savedLang = localStorage.getItem("lang"); } catch (e) {}
+  var lang = savedLang || ((navigator.language || "").slice(0, 2) === "ar" ? "ar" : "en");
+  function $(id) { return document.getElementById(id); }
+  function t(en, ar) { return lang === "ar" ? ar : en; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  function render() {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+    document.title = t("Offline Exam", "الامتحان دون إنترنت");
+    $("langBtn").textContent = lang === "ar" ? "English" : "العربية";
+    $("h").textContent = t("Offline Exam", "الامتحان دون إنترنت");
+    $("intro").textContent = t(
+      "Multiple-choice and written exams with no internet. Students join over the classroom Wi-Fi, a lab network or a hotspot, from Android phones, iPhones (Safari) or Windows PCs.",
+      "امتحانات اختيار من متعدد وأسئلة كتابية دون إنترنت. ينضم الطلاب عبر واي فاي الصف أو شبكة المخبر أو نقطة اتصال، من هواتف أندرويد أو آيفون (Safari) أو حواسيب ويندوز.");
+    $("btnTeacher").textContent = t("👩‍🏫  I'm the teacher", "👩‍🏫  أنا المعلم");
+    $("btnStudent").textContent = t("🎓  I'm a student", "🎓  أنا طالب");
+    $("sH").textContent = t("Find your teacher", "ابحث عن المعلم");
+    $("sHelp").textContent = t(
+      "Connect this computer to the same Wi-Fi / network as the teacher. Teachers with an open exam appear below.",
+      "صِل هذا الحاسوب بنفس شبكة المعلم. يظهر هنا المعلمون الذين فتحوا امتحانًا.");
+    $("btnScan").textContent = t("🔄  Search again", "🔄  ابحث مجددًا");
+    $("mH").textContent = t("…or type the address shown on the teacher's screen", "…أو اكتب العنوان الظاهر على شاشة المعلم");
+    $("btnJoin").textContent = t("Join", "انضمام");
+    $("btnBack").textContent = t("← Back", "→ رجوع");
+    $("howH").textContent = t("Exam protection on this computer", "حماية الامتحان على هذا الحاسوب");
+    $("how").textContent = t(
+      "• The exam opens full screen and stays on top; it can't be closed until it is submitted.\n" +
+      "• Screenshots, screen recording and screen sharing see a black window; the PrintScreen key is blocked and reported.\n" +
+      "• Switching to another program (Alt+Tab, Windows key, Snipping Tool) is reported to the teacher and pauses the exam.\n" +
+      "• Copying and pasting are blocked; a second screen is reported.",
+      "• يفتح الامتحان بملء الشاشة ويبقى في المقدمة، ولا يمكن إغلاقه قبل التسليم.\n" +
+      "• لقطات الشاشة وتسجيلها ومشاركتها تُظهر نافذة سوداء، وزر PrintScreen ممنوع ويُبلَّغ المعلم.\n" +
+      "• الانتقال إلى برنامج آخر (Alt+Tab أو زر ويندوز أو أداة القص) يصل كتنبيه إلى المعلم ويوقف الامتحان.\n" +
+      "• النسخ واللصق ممنوعان، ووجود شاشة ثانية يُبلَّغ للمعلم.");
+  }
+  $("langBtn").onclick = function () { lang = lang === "ar" ? "en" : "ar"; try { localStorage.setItem("lang", lang); } catch (e) {} render(); };
+
+  $("btnTeacher").onclick = function () { window.app.openTeacher(lang); };
+  $("btnStudent").onclick = function () {
+    $("choose").style.display = "none"; $("student").style.display = "block";
+    try { $("addr").value = localStorage.getItem("addr") || ""; } catch (e) {}
+    scan();
+  };
+  $("btnBack").onclick = function () { $("student").style.display = "none"; $("choose").style.display = "block"; };
+
+  function join(addr) {
+    $("err").textContent = "";
+    try { localStorage.setItem("addr", addr); } catch (e) {}
+    window.app.openStudent(addr, lang).then(function (r) { if (!r.ok) $("err").textContent = r.error; });
+  }
+  $("btnJoin").onclick = function () { join($("addr").value); };
+  $("addr").onkeydown = function (e) { if (e.key === "Enter") join($("addr").value); };
+
+  function scan() {
+    $("scanState").textContent = t("Searching…", "جارٍ البحث…");
+    $("btnScan").disabled = true;
+    window.app.discover().then(function (list) {
+      $("btnScan").disabled = false;
+      var box = $("list"); box.innerHTML = "";
+      $("scanState").textContent = list.length ? "" : t("No teacher found yet. Make sure you're on the teacher's network, or type the address.", "لم يُعثر على معلم بعد. تأكد من اتصالك بشبكة المعلم أو اكتب العنوان.");
+      list.forEach(function (x) {
+        var r = el("div", "t");
+        var info = el("div"); info.appendChild(el("div", "nm", x.title || t("Exam", "امتحان"))); info.appendChild(el("div", "ad", x.addr));
+        var b = el("button", "green", t("Join", "انضمام")); b.onclick = function () { join(x.addr); };
+        r.appendChild(info); r.appendChild(b); box.appendChild(r);
+      });
+    });
+  }
+  $("btnScan").onclick = scan;
+  render();
+})();
+</script>
+</body>
+</html>

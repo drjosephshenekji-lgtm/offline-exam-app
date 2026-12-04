@@ -82,6 +82,33 @@ Put the line `[written]` (or `[كتابي]`) under a question, with no a) b) ans
 
 Pictures are resized automatically (max 1280 px) so 30 students can load them quickly over the hotspot or router. Students tap a picture to see it full screen and pinch to zoom. On Android, screenshots of pictures are blocked like the rest of the exam.
 
+## Windows version
+
+One Windows app, **Offline Exam**, with both modes. It speaks the same language as the Android app, so any mix works:
+an Android or Windows teacher, with Android, iPhone (Safari) and Windows students.
+
+**Install:** run `OfflineExam-Setup-x.y.z.exe` (or use `OfflineExam-Portable-x.y.z.exe`, which runs without installing; good for exam labs).
+Windows may show "Windows protected your PC" because the app isn't signed: click **More info → Run anyway**.
+
+**Teacher on Windows**
+1. Connect the computer to the classroom router / lab network, or turn on *Settings → Network → Mobile hotspot* (up to 8 devices).
+2. Open Offline Exam → **I'm the teacher**. When Windows Firewall asks, click **Allow** (tick *Private networks*).
+3. Write the questions (same format, pictures and written questions work the same), then **Open exam session**.
+4. The control screen shows the QR code and address, students, alerts and grading, like on Android. Results are saved automatically in **Documents\OfflineExam** when the exam ends, and the **Save results** button saves them any time.
+
+**Student on a Windows PC**
+1. Connect to the teacher's network, open Offline Exam → **I'm a student**.
+2. Teachers with an open exam appear in the list (or type the address shown on the teacher's screen) → **Join** → type the name.
+3. The exam opens full screen and locked:
+   - always on top, can't be closed or minimised until the exam is submitted;
+   - screenshots, screen recording and screen sharing see a **black window**; the **PrintScreen** key is blocked and reported;
+   - switching to another program (Alt+Tab, Windows key, Snipping Tool, Task Manager) is **reported** and pauses the exam, and the window comes back in front;
+   - copy/paste blocked and the clipboard is cleared; a **second screen** is reported.
+
+**Using a normal browser on a PC instead of the app** is detected too: the teacher sees "⚠ PC browser (not locked)" next to that student.
+
+Limits: Ctrl+Alt+Del and the Windows key can't be blocked by any normal app, but using them takes the student out of the exam window, which is reported. A phone camera pointed at the screen can't be detected.
+
 ## Question format
 
 ```

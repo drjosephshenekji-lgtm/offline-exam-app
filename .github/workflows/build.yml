@@ -46,3 +46,47 @@ jobs:
           git add OfflineExam.apk
           git commit -qm "APK built from ${GITHUB_SHA::7}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" apk
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install
+        working-directory: windows
+        run: npm install --no-audit --no-fund
+      - name: Build Windows installer and portable app
+        working-directory: windows
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run dist
+      - name: List output
+        shell: bash
+        run: ls -la windows/dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OfflineExam-Windows
+          path: |
+            windows/dist/*.exe
+      - name: Publish to Releases (Windows download links)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete windows-latest --yes --cleanup-tag || true
+          gh release create windows-latest windows/dist/OfflineExam-Setup-*.exe windows/dist/OfflineExam-Portable-*.exe \
+            --title "Offline Exam for Windows – latest build" \
+            --notes "Setup: installs Offline Exam with a desktop shortcut. Portable: runs without installing (good for exam labs). Built from ${GITHUB_SHA::7}."
+      - name: Save installer to the 'windows-build' branch
+        shell: bash
+        run: |
+          mkdir /tmp/winbranch && cp windows/dist/OfflineExam-Setup-*.exe /tmp/winbranch/
+          cd /tmp/winbranch
+          git init -q -b windows-build
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add .
+          git commit -qm "Windows installer built from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" windows-build

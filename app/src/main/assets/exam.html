@@ -134,6 +134,18 @@
     }
   };
   var LETTERS_AR = ["أ", "ب", "ج", "د", "هـ", "و", "ز", "ح"];
+  // "windows" when opened inside the locked Windows exam window, otherwise a phone/tablet browser.
+  var CLIENT = (function () {
+    try { return new URLSearchParams(location.search).get("client") === "windows" ? "windows" : "web"; } catch (e) { return "web"; }
+  })();
+  // The Windows exam window (preload) exposes window.examHost to know when the exam may be closed.
+  function hostState(st) { try { if (window.examHost) window.examHost.setState(st); } catch (e) {} }
+  function hostQuitButton(m) {
+    if (!window.examHost) return;
+    var q = el("button", "btn gray", lang === "ar" ? "إغلاق نافذة الامتحان" : "Close the exam window");
+    q.onclick = function () { try { window.examHost.quit(); } catch (e) {} };
+    m.appendChild(q);
+  }
   var lang = "en";
 
   function T(key) {
@@ -206,6 +218,7 @@
     lastJoinMsg = msg || "";
     lastJoinErr = !!isErr;
     $("hdr").style.display = "none";
+    hostState("join");
     var m = $("main");
     m.innerHTML = "";
     var bar = el("div", "langbar");
@@ -236,13 +249,14 @@
     b.onclick = go;
     inp.onkeydown = function (e) { if (e.key === "Enter") go(); };
     m.appendChild(c);
+    hostQuitButton(m);
     m.appendChild(credit());
   }
 
   function join(n, btn, statusEl) {
     if (btn) btn.disabled = true;
     if (statusEl) { statusEl.className = "muted"; statusEl.textContent = T("connecting"); }
-    api("/join", { name: n, device: device, client: "web" }).then(function (r) {
+    api("/join", { name: n, device: device, client: CLIENT }).then(function (r) {
       if (!r.ok) {
         save("oe_sid", null);
         if (btn) { btn.disabled = false; statusEl.className = "err"; statusEl.textContent = "❌ " + (r.error || T("couldNotJoin")); }
@@ -473,7 +487,7 @@
     var txts = {};
     for (k in pendingTexts) if (pendingTexts.hasOwnProperty(k)) txts[k] = pendingTexts[k];
     var path = submitRequested ? "/submit" : "/sync";
-    api(path, { id: sid, pinned: false, client: "web", answers: ans, events: evs, texts: txts }).then(function (r) {
+    api(path, { id: sid, pinned: false, client: CLIENT, answers: ans, events: evs, texts: txts }).then(function (r) {
       for (var a in ans) if (ans.hasOwnProperty(a) && pendingAnswers[a] === ans[a]) delete pendingAnswers[a];
       pendingEvents.splice(0, evs.length);
       for (var tq in txts) if (txts.hasOwnProperty(tq) && pendingTexts[tq] === txts[tq]) delete pendingTexts[tq];
@@ -508,7 +522,7 @@
       return;
     }
     if (state === "ENDED") { endSession(T("endedH"), T("endedP")); return; }
-    if (state === "WAITING") { showMessage("waiting", T("waitingH", studentName), T("waitingP")); return; }
+    if (state === "WAITING") { hostState("waiting"); showMessage("waiting", T("waitingH", studentName), T("waitingP")); return; }
     if (state === "RUNNING") {
       endAt = Date.now() + (r.remaining || 0) * 1000;
       startMonitoring();
@@ -544,27 +558,29 @@
     $("banner").style.display = "none";
     $("timer").textContent = "";
     save("oe_sid", null);
+    hostState("terminal");
     if (heading) {
       mode = "";
       showMessage("end", heading, body, true);
+      hostQuitButton($("main"));
     }
   }
 
   // ---------------------------------------------------------------- cheating detection
   // The teacher's phone writes each alert in the exam language from its "type".
   function report(type, severity, secs) {
-    pendingEvents.push({ type: type, severity: severity, secs: secs || 0, extra: "web" });
+    pendingEvents.push({ type: type, severity: severity, secs: secs || 0, extra: CLIENT });
     if (pendingEvents.length > 200) pendingEvents.shift();
     wake();
   }
 
   // Sends right away, even while the page is being hidden (Safari pauses pages in the background).
   function reportNow(type, severity) {
-    var ev = { type: type, severity: severity, secs: 0, extra: "web" };
+    var ev = { type: type, severity: severity, secs: 0, extra: CLIENT };
     var sent = false;
     try {
       if (navigator.sendBeacon && sid) {
-        var blob = new Blob([JSON.stringify({ id: sid, pinned: false, client: "web", events: [ev] })], { type: "application/json" });
+        var blob = new Blob([JSON.stringify({ id: sid, pinned: false, client: CLIENT, events: [ev] })], { type: "application/json" });
         sent = navigator.sendBeacon("/sync", blob);
       }
     } catch (e) { sent = false; }
@@ -574,8 +590,15 @@
   function startMonitoring() {
     if (monitoring || terminal) return;
     monitoring = true;
+    hostState("running");
     report("start", "info");
   }
+
+  // Lets the Windows exam window report things only it can see (PrintScreen key, second screen, close attempts).
+  window.__examReport = function (type, severity, secs) {
+    if (!monitoring) return;
+    report(type, severity, secs || 0);
+  };
 
   document.addEventListener("visibilitychange", function () {
     if (!monitoring) return;
@@ -593,7 +616,9 @@
   window.addEventListener("blur", function () {
     if (!monitoring || modalOpen || document.hidden) return;
     blurAt = Date.now();
-    report("covered", "warning");
+    // On a PC, losing focus means another program came in front (Alt+Tab, Windows key, Snipping Tool…).
+    if (CLIENT === "windows") report("left_app", "violation");
+    else report("covered", "warning");
   });
 
   window.addEventListener("focus", function () {
@@ -601,6 +626,7 @@
     var s = Math.round((Date.now() - blurAt) / 1000);
     blurAt = 0;
     if (!monitoring) return;
+    if (CLIENT === "windows") { report("returned", "info", s); return; }
     if (s >= 5) report("covered_long", "violation", s);
     else report("back", "info", s);
   });
