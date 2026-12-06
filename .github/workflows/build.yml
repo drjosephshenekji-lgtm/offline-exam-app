@@ -18,34 +18,28 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build debug APK
+      - name: Build release APK and App Bundle (unsigned; signed afterwards with the owner's key)
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk OfflineExam.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OfflineExam-APK
-          path: OfflineExam.apk
-      - name: Publish to Releases (download link for phones)
-        env:
-          GH_TOKEN: ${{ github.token }}
+          ./gradlew assembleRelease bundleRelease --stacktrace
+      - name: Collect outputs and Google's signing tools
         run: |
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest OfflineExam.apk \
-            --title "Offline Exam – latest build" \
-            --notes "Download OfflineExam.apk on each phone and tap it to install. Built from ${GITHUB_SHA::7}."
-      - name: Save APK to the 'apk' branch
+          mkdir -p /tmp/rel/tools/lib64
+          cp app/build/outputs/apk/release/app-release-unsigned.apk /tmp/rel/OfflineExam-release-unsigned.apk
+          cp app/build/outputs/bundle/release/app-release.aab /tmp/rel/OfflineExam-release-unsigned.aab
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          cp $BT/lib/apksigner.jar $BT/zipalign /tmp/rel/tools/
+          cp $BT/lib64/libc++.so* /tmp/rel/tools/lib64/ 2>/dev/null || true
+          basename $BT > /tmp/rel/tools/VERSION
+      - name: Save to the 'release-unsigned' branch
         run: |
-          mkdir /tmp/apkbranch && cp OfflineExam.apk /tmp/apkbranch/
-          cd /tmp/apkbranch
-          git init -q -b apk
+          cd /tmp/rel
+          git init -q -b release-unsigned
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add OfflineExam.apk
-          git commit -qm "APK built from ${GITHUB_SHA::7}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" apk
+          git add -A
+          git commit -qm "Unsigned release built from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" release-unsigned
 
   windows:
     runs-on: windows-latest
