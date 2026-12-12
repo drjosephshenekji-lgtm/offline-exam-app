@@ -6,8 +6,8 @@
 The teacher's phone or computer becomes the exam server. Students join over its hotspot with a QR code.</p>
 
 <p align="center">
-<a href="https://github.com/drjosephshenekji-lgtm/offline-exam-app/releases/latest/download/OfflineExam.apk"><b>⬇ Android</b></a> ·
-<a href="https://github.com/drjosephshenekji-lgtm/offline-exam-app/releases/latest/download/OfflineExam-Setup.exe"><b>⬇ Windows</b></a> ·
+<a href="https://drive.google.com/uc?export=download&id=188q8QUiWksOBC8MWd7XmL8eWJMLWO6oE"><b>⬇ Android</b></a> ·
+<a href="https://drive.google.com/file/d/17rk8lXlVHv2XQqenCu8xDVdaiBi_5CxV/view?usp=sharing"><b>⬇ Windows</b></a> ·
 <b>iPhone: nothing to install</b> ·
 <a href="#العربية">العربية ↓</a>
 </p>
@@ -22,12 +22,11 @@ Free · no account · no ads · works fully offline · English and Arabic
 
 | Device | File | Notes |
 |---|---|---|
-| **Android** 7 or newer | [OfflineExam.apk](https://github.com/drjosephshenekji-lgtm/offline-exam-app/releases/latest/download/OfflineExam.apk) (3 MB) | Teacher and student |
-| **Windows** 10 / 11 | [OfflineExam-Setup.exe](https://github.com/drjosephshenekji-lgtm/offline-exam-app/releases/latest/download/OfflineExam-Setup.exe) (81 MB) | Teacher and student |
-| Windows, no install | [OfflineExam-Portable.exe](https://github.com/drjosephshenekji-lgtm/offline-exam-app/releases/latest/download/OfflineExam-Portable.exe) | Good for exam labs |
+| **Android** 7 or newer | [OfflineExam.apk](https://drive.google.com/uc?export=download&id=188q8QUiWksOBC8MWd7XmL8eWJMLWO6oE) (3 MB) | Teacher and student |
+| **Windows** 10 / 11 | [OfflineExam-Setup.exe](https://drive.google.com/file/d/17rk8lXlVHv2XQqenCu8xDVdaiBi_5CxV/view?usp=sharing) (81 MB) | Teacher and student |
 | **iPhone / iPad** | Nothing to download | Students open the exam in Safari |
 
-All files are also on the [Releases page](https://github.com/drjosephshenekji-lgtm/offline-exam-app/releases/latest).
+The files are hosted on Google Drive. On Drive, tap the download icon if a preview opens.
 
 ## Install
 
@@ -38,8 +37,9 @@ All files are also on the [Releases page](https://github.com/drjosephshenekji-lg
 
 **Windows**
 1. Download and run `OfflineExam-Setup.exe`.
-2. If you see "Windows protected your PC", click **More info → Run anyway**. The app is safe, it just isn't signed by Microsoft.
-3. On the teacher's computer, click **Allow** when Windows Firewall asks.
+2. If Google Drive says it can't scan the file for viruses, click **Download anyway** (the file is too large for Drive to scan).
+3. If you see "Windows protected your PC", click **More info → Run anyway**. The app is safe, it just isn't signed by Microsoft.
+4. On the teacher's computer, click **Allow** when Windows Firewall asks.
 
 **iPhone / iPad**: nothing to install. The student connects to the teacher's hotspot, scans the QR code with the Camera, and the exam opens in Safari.
 
@@ -111,15 +111,15 @@ No app can stop a second phone pointed at the screen, so keep watching the room.
 
 ### التحميل
 
-- **أندرويد** (7 أو أحدث): [OfflineExam.apk](https://github.com/drjosephshenekji-lgtm/offline-exam-app/releases/latest/download/OfflineExam.apk)
-- **ويندوز** (10 / 11): [OfflineExam-Setup.exe](https://github.com/drjosephshenekji-lgtm/offline-exam-app/releases/latest/download/OfflineExam-Setup.exe)، أو [النسخة المحمولة دون تثبيت](https://github.com/drjosephshenekji-lgtm/offline-exam-app/releases/latest/download/OfflineExam-Portable.exe)
+- **أندرويد** (7 أو أحدث): [OfflineExam.apk](https://drive.google.com/uc?export=download&id=188q8QUiWksOBC8MWd7XmL8eWJMLWO6oE)
+- **ويندوز** (10 / 11): [OfflineExam-Setup.exe](https://drive.google.com/file/d/17rk8lXlVHv2XQqenCu8xDVdaiBi_5CxV/view?usp=sharing)
 - **آيفون وآيباد**: لا حاجة إلى تثبيت؛ يفتح الامتحان في Safari.
 
 ### التثبيت
 
 **أندرويد:** افتح رابط التحميل على الهاتف، ثم افتح الملف من الإشعارات أو مجلد التنزيلات. إذا طلب الهاتف، اسمح بالتثبيت من هذا المصدر ثم اضغط **تثبيت**.
 
-**ويندوز:** شغّل ملف التثبيت. إذا ظهرت رسالة "Windows protected your PC" فاضغط **More info ← Run anyway**. على حاسوب المعلم، اضغط **Allow** عندما يسأل جدار الحماية.
+**ويندوز:** حمّل الملف (إذا قال Google Drive إنه لا يستطيع فحصه فاضغط **Download anyway**)، ثم شغّله. إذا ظهرت رسالة "Windows protected your PC" فاضغط **More info ← Run anyway**. على حاسوب المعلم، اضغط **Allow** عندما يسأل جدار الحماية.
 
 **آيفون:** اتصل بنقطة اتصال المعلم، وامسح رمز QR بالكاميرا، فيفتح الامتحان في Safari.
 
