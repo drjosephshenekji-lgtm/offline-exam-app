@@ -18,6 +18,10 @@ Free · no account · no ads · works fully offline · English and Arabic
 
 ---
 
+## Quick start (picture guide)
+
+<p align="center"><img src="docs/img/quickstart-en.png" width="640" alt="Quick start: download, teacher prepares, students join, exam and results"></p>
+
 ## Download
 
 | Device | File | Notes |
@@ -108,6 +112,10 @@ No app can stop a second phone pointed at the screen, so keep watching the room.
 ## العربية: دليل مختصر
 
 **الامتحان دون إنترنت** يحوّل هاتف المعلم أو حاسوبه إلى خادم امتحان. ينضم الطلاب عبر نقطة الاتصال برمز QR، دون إنترنت ودون حسابات. مجاني ويدعم العربية والإنجليزية.
+
+### دليل مصوّر
+
+<p align="center"><img src="docs/img/quickstart-ar.png" width="640" alt="دليل سريع مصوّر"></p>
 
 ### التحميل
 
