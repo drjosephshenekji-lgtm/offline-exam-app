@@ -3,6 +3,7 @@ name: Build APK
 on:
   push:
     branches: [main]
+    paths-ignore: ['docs/**', 'README.md']
   workflow_dispatch:
 
 permissions:
@@ -71,7 +72,7 @@ jobs:
         run: |
           gh release delete windows-latest --yes --cleanup-tag || true
           gh release create windows-latest windows/dist/OfflineExam-Setup-*.exe windows/dist/OfflineExam-Portable-*.exe \
-            --title "Offline Exam for Windows – latest build" \
+            --prerelease --title "Windows test build (not the official release)" \
             --notes "Setup: installs Offline Exam with a desktop shortcut. Portable: runs without installing (good for exam labs). Built from ${GITHUB_SHA::7}."
       - name: Save installer to the 'windows-build' branch
         shell: bash
