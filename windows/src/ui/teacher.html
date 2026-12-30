@@ -472,7 +472,7 @@ dr.josephshenekji@gmail.com</div>
       var evs = el("div"); evs.style.margin = "10px 0";
       if (!s.events.length) evs.appendChild(el("div", "ev", t("No events.", "لا توجد أحداث.")));
       s.events.slice().reverse().forEach(function (e) {
-        evs.appendChild(el("div", "ev", (e.severity === "violation" ? "🔴" : e.severity === "warning" ? "🟠" : "⚪") + " " + hhmmss(e.time) + "  " + e.text));
+        evs.appendChild(el("div", "ev", (e.severity === "violation" ? "🔴" : e.severity === "warning" ? "🟠" : e.severity === "notice" ? "🔵" : "⚪") + " " + hhmmss(e.time) + "  " + e.text));
       });
       b.appendChild(evs);
       var r = el("div", "row");
@@ -550,7 +550,7 @@ dr.josephshenekji@gmail.com</div>
       var ab = $("alerts"); ab.innerHTML = "";
       if (!d.alerts.length) ab.appendChild(el("div", "muted", t("No alerts. 👍", "لا توجد تنبيهات. 👍")));
       d.alerts.slice(-20).reverse().forEach(function (a) {
-        ab.appendChild(el("div", "alert", (a.severity === "violation" ? "🔴 " : "🟠 ") + hhmmss(a.time) + "  " + a.name + ": " + a.text));
+        ab.appendChild(el("div", "alert", (a.severity === "violation" ? "🔴 " : a.severity === "notice" ? "🔵 " : "🟠 ") + hhmmss(a.time) + "  " + a.name + ": " + a.text));
       });
     }
     if (info.violationSeq !== lastViolationSeq) { if (lastViolationSeq >= 0 && info.violationSeq > lastViolationSeq) beep(); lastViolationSeq = info.violationSeq; }

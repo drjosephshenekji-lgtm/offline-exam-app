@@ -245,7 +245,7 @@ class TeacherDashboardActivity : AppCompatActivity() {
                 alertsBox.add(label(t("No alerts. 👍", "لا توجد تنبيهات. 👍"), 14f, C.GRAY), 4)
             } else {
                 for (a in alerts.takeLast(20).reversed()) {
-                    val icon = if (a.severity == "violation") "🔴" else "🟠"
+                    val icon = when (a.severity) { "violation" -> "🔴"; "notice" -> "🔵"; else -> "🟠" }
                     val line = label("$icon ${timeFmt.format(Date(a.time))}  ${a.name}: ${a.text}", 14f, C.TEXT)
                     line.textDirection = View.TEXT_DIRECTION_LOCALE
                     alertsBox.add(line, 4)
@@ -370,6 +370,7 @@ class TeacherDashboardActivity : AppCompatActivity() {
             val icon = when (e.severity) {
                 "violation" -> "🔴"
                 "warning" -> "🟠"
+                "notice" -> "🔵"
                 else -> "⚪"
             }
             msg.append("$icon ${timeFmt.format(Date(e.time))}  ${e.text}\n")

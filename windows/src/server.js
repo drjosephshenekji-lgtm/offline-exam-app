@@ -86,7 +86,13 @@ class ExamServer {
       case "unpinned": return tr("Unpinned the exam screen", "ألغى تثبيت شاشة الامتحان");
       case "split": return tr("Opened split screen or a floating window", "فتح تقسيم الشاشة أو نافذة عائمة");
       case "screen_off": return tr("Turned the screen off", "أطفأ الشاشة");
-      case "screen_readers": return tr(`Screen-reading apps are turned on: ${extra}`, `تطبيقات قراءة الشاشة مفعّلة: ${extra}`);
+      case "screen_readers": return tr(`Apps that can read or translate the screen are turned on: ${extra}`, `تطبيقات تستطيع قراءة الشاشة أو ترجمتها مفعّلة: ${extra}`);
+      case "screen_readers_on": return tr(`Turned on an app that can read or translate the screen: ${extra}`, `شغّل تطبيقًا يستطيع قراءة الشاشة أو ترجمتها: ${extra}`);
+      case "overlay": return tr("An app is floating over the exam screen (translator or chat bubble)", "تطبيق عائم فوق شاشة الامتحان (مترجم أو فقاعة محادثة)");
+      case "charger": return extra === "out" ? tr("Unplugged the charger", "فصل الشاحن") : tr("Plugged in the charger", "وصل الشاحن");
+      case "system_popup": return tr(`A system message covered the exam for ${secs} s (charging or battery warning) — not cheating`, `غطّت رسالة من النظام الامتحان ${secs} ث (شحن أو تحذير بطارية) — ليست غشًا`);
+      case "battery_low": return tr(`Battery low (${extra}%)`, `البطارية منخفضة (${extra}%)`);
+      case "shutdown": return tr(`The phone is switching off (battery ${extra}%) — answers so far are saved`, `الهاتف يُطفأ (البطارية ${extra}%) — الإجابات حتى الآن محفوظة`);
       case "start":
         if (pc) return tr("Started the exam (Windows PC)", "بدأ الامتحان (حاسوب ويندوز)");
         if (web) return tr("Started the exam (iPhone / web browser)", "بدأ الامتحان (آيفون / متصفح)");
@@ -133,6 +139,20 @@ class ExamServer {
     return ms <= 0 ? 0 : Math.ceil(ms / 1000);
   }
   tick() {
+    if (this.state === "RUNNING") {
+      const now = this.now();
+      for (const s of this.students.values()) {
+        if (s.removed || s.submitted || s.offlineNoted || now - s.lastSeen <= OFFLINE_MS) continue;
+        s.offlineNoted = true;
+        const b = s.battery;
+        if (s.shutdown || (b >= 0 && b <= 5 && !s.charging)) {
+          const pct = b >= 0 ? b + "%" : null;
+          this.addEvent(s, "phone_off", "notice", this.tr(
+            `Lost contact: the phone switched off (battery ${pct || "empty"}). Saved answers are kept — let the student rejoin with the same name.`,
+            `انقطع الاتصال: انطفأ الهاتف (البطارية ${pct || "فارغة"}). الإجابات المحفوظة باقية — دع الطالب ينضم مجددًا بالاسم نفسه.`));
+        }
+      }
+    }
     if (this.state === "RUNNING" && this.now() >= this.endAt + GRACE_MS) {
       this.endLocked(this.tr("Time over — saved answers submitted automatically", "انتهى الوقت — أُرسلت الإجابات المحفوظة تلقائيًا"));
     }
@@ -172,7 +192,7 @@ class ExamServer {
 
   addEvent(s, type, severity, text) {
     const now = this.now();
-    const sev = severity === "warning" || severity === "violation" ? severity : "info";
+    const sev = severity === "warning" || severity === "violation" || severity === "notice" ? severity : "info";
     const clean = String(text || "").slice(0, 200);
     s.events.push({ time: now, type, severity: sev, text: clean });
     if (s.events.length > 400) s.events.shift();
@@ -211,6 +231,7 @@ class ExamServer {
     for (const e of events) {
       if (!e || typeof e !== "object") continue;
       const type = String(e.type || "");
+      if (type === "shutdown") s.shutdown = true;
       this.addEvent(s, type, String(e.severity || "info"), this.describe(type, Number(e.secs) || 0, String(e.extra || ""), String(e.text || "")));
     }
   }
@@ -262,7 +283,11 @@ class ExamServer {
       existing.name = name;
       if (web) { existing.web = true; if (existing.platform !== "pcweb") existing.platform = client; }
       existing.lastSeen = this.now();
-      this.addEvent(existing, "rejoin", this.state === "RUNNING" ? "warning" : "info",
+      const b = existing.battery, wasOff = existing.shutdown || (b >= 0 && b <= 5 && !existing.charging);
+      existing.shutdown = false; existing.offlineNoted = false;
+      if (wasOff) this.addEvent(existing, "rejoin", this.state === "RUNNING" ? "notice" : "info",
+        this.tr("Rejoined after the phone switched off (battery)", "عاد للانضمام بعد انطفاء الهاتف (البطارية)"));
+      else this.addEvent(existing, "rejoin", this.state === "RUNNING" ? "warning" : "info",
         this.tr("Rejoined the exam (app or page was closed or reloaded)", "عاد للانضمام (أُغلق التطبيق أو أُعيد تحميل الصفحة)"));
       return { ok: true, id: existing.id, title: cfg.title, lang: cfg.lang };
     }
@@ -282,7 +307,7 @@ class ExamServer {
       id, name, device, qOrder, optOrder, lastSeen: this.now(), submitted: false, submittedAt: 0,
       locked: false, removed: false, pinned: false, web, platform: web ? (pcBrowser ? "pcweb" : client) : "android",
       answers: new Map(), texts: new Map(), writtenOk: new Set(), writtenGraded: false,
-      events: [], violations: 0, warnings: 0
+      events: [], violations: 0, warnings: 0, battery: -1, charging: false, shutdown: false, offlineNoted: false
     };
     const duplicate = [...this.students.values()].some(x => !x.removed && x.name.toLowerCase() === name.toLowerCase());
     this.students.set(id, s);
@@ -296,7 +321,9 @@ class ExamServer {
     const s = this.students.get(String(body.id || ""));
     if (!s) return this.unknown();
     s.lastSeen = this.now();
+    s.offlineNoted = false;
     s.pinned = !!body.pinned;
+    if (body.battery !== undefined) { s.battery = Number(body.battery); s.charging = !!body.charging; }
     const client = String(body.client || "");
     if (client === "web" || client === "windows") { s.web = true; if (s.platform !== "pcweb") s.platform = client; }
     if (s.removed) return this.statusOf(s);

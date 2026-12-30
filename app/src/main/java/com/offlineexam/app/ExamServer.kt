@@ -47,6 +47,10 @@ class StudentRec(
     val events = ArrayList<EventRec>()
     var violations = 0
     var warnings = 0
+    var battery = -1          // last battery level the phone reported (-1 = unknown)
+    var charging = false
+    var shutdown = false      // the phone said it is switching off
+    var offlineNoted = false  // a "lost contact" note was already written for this disconnection
 }
 
 /** status is one of: Removed, Submitted, Offline, Paused, Waiting, Answering */
@@ -185,7 +189,29 @@ object ExamServer {
             "unpinned" -> tr("Unpinned the exam screen", "ألغى تثبيت شاشة الامتحان")
             "split" -> tr("Opened split screen or a floating window", "فتح تقسيم الشاشة أو نافذة عائمة")
             "screen_off" -> tr("Turned the screen off", "أطفأ الشاشة")
-            "screen_readers" -> tr("Screen-reading apps are turned on: $extra", "تطبيقات قراءة الشاشة مفعّلة: $extra")
+            "screen_readers" -> tr(
+                "Apps that can read or translate the screen are turned on: $extra",
+                "تطبيقات تستطيع قراءة الشاشة أو ترجمتها مفعّلة: $extra"
+            )
+            "screen_readers_on" -> tr(
+                "Turned on an app that can read or translate the screen: $extra",
+                "شغّل تطبيقًا يستطيع قراءة الشاشة أو ترجمتها: $extra"
+            )
+            "overlay" -> tr(
+                "An app is floating over the exam screen (translator or chat bubble)",
+                "تطبيق عائم فوق شاشة الامتحان (مترجم أو فقاعة محادثة)"
+            )
+            "charger" -> if (extra == "out") tr("Unplugged the charger", "فصل الشاحن")
+                else tr("Plugged in the charger", "وصل الشاحن")
+            "system_popup" -> tr(
+                "A system message covered the exam for $secs s (charging or battery warning) — not cheating",
+                "غطّت رسالة من النظام الامتحان $secs ث (شحن أو تحذير بطارية) — ليست غشًا"
+            )
+            "battery_low" -> tr("Battery low ($extra%)", "البطارية منخفضة ($extra%)")
+            "shutdown" -> tr(
+                "The phone is switching off (battery $extra%) — answers so far are saved",
+                "الهاتف يُطفأ (البطارية $extra%) — الإجابات حتى الآن محفوظة"
+            )
             "start" -> if (pc) tr("Started the exam (Windows PC)", "بدأ الامتحان (حاسوب ويندوز)")
                 else if (web) tr("Started the exam (iPhone / web browser)", "بدأ الامتحان (آيفون / متصفح)")
                 else tr("Started the exam", "بدأ الامتحان")
@@ -364,6 +390,20 @@ object ExamServer {
     }
 
     private fun tickLocked() {
+        if (state == ExamState.RUNNING) {
+            val now = System.currentTimeMillis()
+            for (s in students.values) {
+                if (s.removed || s.submitted || s.offlineNoted || now - s.lastSeen <= OFFLINE_MS) continue
+                s.offlineNoted = true
+                val b = s.battery
+                if (s.shutdown || (b in 0..5 && !s.charging)) {
+                    addEvent(s, "phone_off", "notice", tr(
+                        "Lost contact: the phone switched off (battery ${if (b >= 0) "$b%" else "empty"}). Saved answers are kept — let the student rejoin with the same name.",
+                        "انقطع الاتصال: انطفأ الهاتف (البطارية ${if (b >= 0) "$b%" else "فارغة"}). الإجابات المحفوظة باقية — دع الطالب ينضم مجددًا بالاسم نفسه."
+                    ))
+                }
+            }
+        }
         if (state == ExamState.RUNNING && System.currentTimeMillis() >= endAt + GRACE_MS) {
             endLocked(tr("Time over — saved answers submitted automatically", "انتهى الوقت — أُرسلت الإجابات المحفوظة تلقائيًا"))
         }
@@ -405,7 +445,7 @@ object ExamServer {
 
     private fun addEvent(s: StudentRec, type: String, severity: String, text: String) {
         val now = System.currentTimeMillis()
-        val sev = if (severity == "warning" || severity == "violation") severity else "info"
+        val sev = if (severity == "warning" || severity == "violation" || severity == "notice") severity else "info"
         val clean = text.take(200)
         s.events.add(EventRec(now, type, sev, clean))
         if (s.events.size > 400) s.events.removeAt(0)
@@ -457,6 +497,7 @@ object ExamServer {
         for (i in 0 until events.length()) {
             val e = events.optJSONObject(i) ?: continue
             val type = e.optString("type")
+            if (type == "shutdown") s.shutdown = true
             val text = describe(type, e.optLong("secs", 0), e.optString("extra"), e.optString("text"))
             addEvent(s, type, e.optString("severity", "info"), text)
         }
@@ -524,7 +565,14 @@ object ExamServer {
                 if (existing.platform != "pcweb") existing.platform = body.optString("client")
             }
             existing.lastSeen = System.currentTimeMillis()
-            addEvent(
+            val b = existing.battery
+            val wasOff = existing.shutdown || (b in 0..5 && !existing.charging)
+            existing.shutdown = false
+            existing.offlineNoted = false
+            if (wasOff) addEvent(
+                existing, "rejoin", if (state == ExamState.RUNNING) "notice" else "info",
+                tr("Rejoined after the phone switched off (battery)", "عاد للانضمام بعد انطفاء الهاتف (البطارية)")
+            ) else addEvent(
                 existing, "rejoin",
                 if (state == ExamState.RUNNING) "warning" else "info",
                 tr("Rejoined the exam (app or page was closed or reloaded)", "عاد للانضمام (أُغلق التطبيق أو أُعيد تحميل الصفحة)")
@@ -566,7 +614,12 @@ object ExamServer {
     private fun sync(body: JSONObject, submit: Boolean): JSONObject {
         val s = students[body.optString("id")] ?: return unknown()
         s.lastSeen = System.currentTimeMillis()
+        s.offlineNoted = false
         s.pinned = body.optBoolean("pinned", false)
+        if (body.has("battery")) {
+            s.battery = body.optInt("battery", -1)
+            s.charging = body.optBoolean("charging", false)
+        }
         val client = body.optString("client")
         if (client == "web" || client == "windows") {
             s.web = true

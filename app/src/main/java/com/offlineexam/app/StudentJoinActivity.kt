@@ -3,10 +3,12 @@ package com.offlineexam.app
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.provider.Settings
 import android.text.InputType
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
@@ -119,8 +121,31 @@ class StudentJoinActivity : AppCompatActivity() {
         return k
     }
 
+    private var readersOk = false
+
     private fun join() {
         if (joining) return
+        // Apps that can read or translate the screen must be turned off before the exam.
+        val readers = Readers.find(this).untrusted
+        if (readers.isNotEmpty() && !readersOk) {
+            AlertDialog.Builder(this)
+                .setTitle(t("Turn these apps off first", "أوقف هذه التطبيقات أولًا"))
+                .setMessage(t(
+                    "These apps can read or translate the exam screen:\n\n• ${readers.joinToString("\n• ")}\n\n" +
+                        "Open Settings → Accessibility and turn them off. If they are on during the exam, your teacher is alerted and your exam may be paused.",
+                    "هذه التطبيقات تستطيع قراءة شاشة الامتحان أو ترجمتها:\n\n• ${readers.joinToString("\n• ")}\n\n" +
+                        "افتح الإعدادات ← إمكانية الوصول وأوقفها. إذا بقيت مفعّلة أثناء الامتحان يصل تنبيه إلى المعلم وقد يتوقف امتحانك."
+                ))
+                .setPositiveButton(t("Open settings", "فتح الإعدادات")) { _, _ ->
+                    try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (e: Exception) { }
+                }
+                .setNegativeButton(t("Join anyway", "انضم رغم ذلك")) { _, _ ->
+                    readersOk = true
+                    join()
+                }
+                .show()
+            return
+        }
         val name = nameEt.text.toString().trim().replace(Regex("\\s+"), " ")
         if (name.length < 2) {
             showStatus(t("❌ Type your full name first.", "❌ اكتب اسمك الكامل أولًا."), true)

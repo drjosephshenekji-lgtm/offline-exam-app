@@ -1,13 +1,15 @@
 package com.offlineexam.app
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.ActivityManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -18,10 +20,12 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
@@ -35,6 +39,9 @@ import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -48,7 +55,9 @@ import kotlin.concurrent.thread
  * Protection:
  *  - FLAG_SECURE: screenshots / screen recording / Circle to Search / Gemini "ask about screen" see a black screen
  *  - Screen pinning (startLockTask): the student can't switch apps without unpinning (unpinning is reported)
- *  - Floating apps are hidden (Android 12+), screen readers can't read the questions (Android 14+)
+ *  - Floating apps are hidden (Android 12+); on older phones they are detected and block the exam until closed
+ *  - Screen-reading / translating apps (accessibility services) are reported, and the questions are hidden from them
+ *  - Charging pop-ups, low-battery warnings and the phone switching off are NOT counted as cheating
  *  - Text can't be selected or copied
  *
  * Detection (reported live to the teacher):
@@ -95,6 +104,22 @@ class StudentExamActivity : AppCompatActivity() {
     private var wasPinned = false
     private var splitReported = false
     private var captureCallback: Any? = null
+    private var coverReported = false
+    private var focusSystem = false
+
+    // battery / charger (system pop-ups that are not cheating)
+    private var powerReceiver: BroadcastReceiver? = null
+    @Volatile private var batteryLevel = -1
+    @Volatile private var charging = false
+    private var systemEventAt = 0L
+    private var shuttingDown = false
+
+    // floating apps and screen readers
+    private var lastOverlayReport = 0L
+    private var warnText = ""
+    private var readerShield = false
+    private var readersSeen = HashSet<String>()
+    private var lastReaderCheck = 0L
 
     // views
     private lateinit var timerText: TextView
@@ -103,6 +128,7 @@ class StudentExamActivity : AppCompatActivity() {
     private lateinit var content: LinearLayout
     private lateinit var scroll: ScrollView
     private lateinit var overlay: LinearLayout
+    private lateinit var warnBar: TextView
     private var submitButton: Button? = null
 
     private val ticker = object : Runnable {
@@ -130,6 +156,7 @@ class StudentExamActivity : AppCompatActivity() {
             try { window.setHideOverlayWindows(true) } catch (e: Exception) { }
         }
         buildLayout()
+        registerPower()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -143,6 +170,8 @@ class StudentExamActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        try { powerReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }
+        powerReceiver = null
         syncRunning = false
         wakeQueue.offer(1)
         ui.removeCallbacksAndMessages(null)
@@ -182,12 +211,22 @@ class StudentExamActivity : AppCompatActivity() {
         banner.visibility = View.GONE
         main.addView(banner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+        warnBar = label("", 14f, Color.WHITE, bold = true)
+        warnBar.setBackgroundColor(C.RED)
+        warnBar.setPadding(dp(16), dp(10), dp(16), dp(10))
+        warnBar.visibility = View.GONE
+        main.addView(warnBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
         scroll = ScrollView(this)
         content = column()
         content.setPadding(dp(14), dp(4), dp(14), dp(48))
         scroll.addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         main.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(main, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // Android 14+: only real accessibility tools (TalkBack…) may read the exam, not translator / helper apps.
+        if (Build.VERSION.SDK_INT >= 34) {
+            try { root.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES) } catch (e: Exception) { }
+        }
 
         overlay = column()
         overlay.gravity = Gravity.CENTER
@@ -522,6 +561,8 @@ class StudentExamActivity : AppCompatActivity() {
             .put("answers", answersJson)
             .put("events", JSONArray(evs))
             .put("texts", textsJson)
+            .put("battery", batteryLevel)
+            .put("charging", charging)
         val path = if (submitRequested) "/submit" else "/sync"
         try {
             val r = Net.post(addr, path, body)
@@ -609,6 +650,7 @@ class StudentExamActivity : AppCompatActivity() {
                     try {
                         buildQuestions(r)
                         examLoaded = true
+                        if (readerShield) shieldFromReaders(content)
                     } catch (e: Exception) {
                         mode = ""
                     }
@@ -656,7 +698,7 @@ class StudentExamActivity : AppCompatActivity() {
         monitoring = true
         report("start", "Started the exam", "info")
         if (isPinned()) wasPinned = true else requestPin()
-        reportScreenReaders()
+        checkReaders(first = true)
     }
 
     private fun isPinned(): Boolean {
@@ -693,6 +735,11 @@ class StudentExamActivity : AppCompatActivity() {
             report("unpinned", "Unpinned the exam screen", "violation")
             requestPin()
         }
+        // A screen-reading / translating app switched on during the exam?
+        if (now - lastReaderCheck > 4000) {
+            lastReaderCheck = now
+            checkReaders(first = false)
+        }
         // Split screen / floating window?
         if (isInMultiWindowMode) {
             if (!splitReported) {
@@ -704,6 +751,24 @@ class StudentExamActivity : AppCompatActivity() {
         }
     }
 
+    /** Charging pop-ups, low-battery warnings and switching off are the phone's doing, not the student's. */
+    private fun systemCause(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        return shuttingDown || now - systemEventAt < 10_000 || (batteryLevel in 0..5 && !charging)
+    }
+
+    // Wait a moment before calling a lost focus "covered": the charger / battery broadcast can arrive just after.
+    private val coverCheck = Runnable {
+        if (focusLostAt > 0 && !coverReported) {
+            if (systemCause()) {
+                focusSystem = true
+            } else {
+                coverReported = true
+                report("covered", "Exam screen covered (Gemini/assistant, notifications, a pop-up or a floating app)", "warning")
+            }
+        }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!monitoring) return
@@ -711,12 +776,22 @@ class StudentExamActivity : AppCompatActivity() {
         if (!hasFocus) {
             if (dialogOpen || now < graceUntil) return
             focusLostAt = now
-            report("covered", "Exam screen covered (Gemini/assistant, notifications, a pop-up or a floating app)", "warning")
+            coverReported = false
+            focusSystem = false
+            ui.removeCallbacks(coverCheck)
+            ui.postDelayed(coverCheck, 1500)
         } else if (focusLostAt > 0) {
+            ui.removeCallbacks(coverCheck)
             val secs = (now - focusLostAt) / 1000
+            val system = focusSystem || systemCause()
             focusLostAt = 0
-            if (secs >= 5) report("covered_long", "Exam screen was covered for $secs seconds", "violation", secs)
-            else report("back", "Back on the exam after $secs s", "info", secs)
+            if (system && !coverReported) {
+                report("system_popup", "A system message covered the exam (charging or battery)", "info", secs)
+            } else {
+                if (!coverReported) report("covered", "Exam screen covered (Gemini/assistant, notifications, a pop-up or a floating app)", "warning")
+                if (secs >= 5) report("covered_long", "Exam screen was covered for $secs seconds", "violation", secs)
+                else report("back", "Back on the exam after $secs s", "info", secs)
+            }
         }
     }
 
@@ -735,9 +810,15 @@ class StudentExamActivity : AppCompatActivity() {
         unregisterScreenshotDetection()
         if (monitoring && !isFinishing && !isChangingConfigurations) {
             focusLostAt = 0
+            ui.removeCallbacks(coverCheck)
             leftAt = SystemClock.elapsedRealtime()
             val pm = getSystemService(PowerManager::class.java)
-            if (pm != null && !pm.isInteractive) {
+            if (shuttingDown || (batteryLevel in 0..2 && !charging)) {
+                // The battery is empty: the phone is switching itself off.
+                if (!shuttingDown) report("shutdown", "The phone is switching off (battery)", "notice", 0, batteryLevel.toString())
+                shuttingDown = true
+                wakeQueue.offer(1)
+            } else if (pm != null && !pm.isInteractive) {
                 report("screen_off", "Turned the screen off", "warning")
             } else {
                 report("left_app", "Left the exam app (home, recent apps or another app)", "violation")
@@ -768,20 +849,163 @@ class StudentExamActivity : AppCompatActivity() {
         }
     }
 
-    /** Apps that can read the screen (some translators and "AI helper" apps use this). */
-    private fun reportScreenReaders() {
+    // ------------------------------------------------------------------ charger and battery
+
+    private fun registerPower() {
+        val f = IntentFilter()
+        f.addAction(Intent.ACTION_POWER_CONNECTED)
+        f.addAction(Intent.ACTION_POWER_DISCONNECTED)
+        f.addAction(Intent.ACTION_BATTERY_LOW)
+        f.addAction(Intent.ACTION_BATTERY_CHANGED)
+        f.addAction(Intent.ACTION_SHUTDOWN)
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { onPower(i) }
+        }
         try {
-            val am = getSystemService(AccessibilityManager::class.java) ?: return
-            val list = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-            val names = ArrayList<String>()
-            for (info in list) {
-                val n = info.resolveInfo?.loadLabel(packageManager)?.toString()
-                if (!n.isNullOrBlank()) names.add(n)
-            }
-            if (names.isNotEmpty()) {
-                report("screen_readers", "Screen-reading apps are turned on", "warning", 0, names.joinToString(", ").take(150))
-            }
+            val sticky = ContextCompat.registerReceiver(this, r, f, ContextCompat.RECEIVER_NOT_EXPORTED)
+            powerReceiver = r
+            if (sticky != null) onPower(sticky)
         } catch (e: Exception) {
         }
+    }
+
+    private fun onPower(i: Intent) {
+        val now = SystemClock.elapsedRealtime()
+        when (i.action) {
+            Intent.ACTION_BATTERY_CHANGED -> {
+                val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                if (level >= 0 && scale > 0) batteryLevel = level * 100 / scale
+                charging = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            }
+            Intent.ACTION_POWER_CONNECTED -> {
+                systemEventAt = now
+                charging = true
+                if (monitoring) report("charger", "Plugged in the charger", "info", 0, "in")
+            }
+            Intent.ACTION_POWER_DISCONNECTED -> {
+                systemEventAt = now
+                charging = false
+                if (monitoring) report("charger", "Unplugged the charger", "info", 0, "out")
+            }
+            Intent.ACTION_BATTERY_LOW -> {
+                systemEventAt = now
+                if (monitoring) report("battery_low", "Battery low", "notice", 0, batteryLevel.toString())
+            }
+            Intent.ACTION_SHUTDOWN -> {
+                if (!shuttingDown && monitoring) report("shutdown", "The phone is switching off (battery)", "notice", 0, batteryLevel.toString())
+                shuttingDown = true
+                wakeQueue.offer(1)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ floating apps
+
+    /**
+     * Android tells the app when a touch passes through a window that another app draws over it
+     * (a floating translator, chat bubble…). On Android 12+ such windows are hidden anyway.
+     * While one is there the exam ignores touches, shows a warning and the teacher is told.
+     */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (monitoring && !terminal) {
+            var obscured = ev.flags and MotionEvent.FLAG_WINDOW_IS_OBSCURED != 0
+            if (!obscured && Build.VERSION.SDK_INT >= 29 &&
+                ev.flags and MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED != 0 && !keyboardShown()
+            ) obscured = true
+            if (obscured) {
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN) onFloatingApp()
+                return true
+            } else if (warnText == "overlay" && ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                showWarn("", "")
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun keyboardShown(): Boolean = try {
+        ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun onFloatingApp() {
+        showWarn(
+            "overlay",
+            t(
+                "⚠ An app is floating over the exam (translator or chat bubble). Close it to continue — your teacher has been told.",
+                "⚠ يوجد تطبيق عائم فوق الامتحان (مترجم أو فقاعة محادثة). أغلقه لتتابع — وصل تنبيه إلى المعلم."
+            )
+        )
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastOverlayReport > 60_000) {
+            lastOverlayReport = now
+            report("overlay", "An app is floating over the exam screen", "violation")
+        }
+    }
+
+    private fun showWarn(kind: String, text: String) {
+        warnText = kind
+        if (kind.isEmpty()) {
+            warnBar.visibility = View.GONE
+        } else {
+            warnBar.text = text
+            warnBar.visibility = View.VISIBLE
+        }
+    }
+
+    // ------------------------------------------------------------------ screen-reading / translating apps
+
+    private fun checkReaders(first: Boolean) {
+        val found = Readers.find(this)
+        val fresh = found.untrusted.filter { it !in readersSeen }
+        if (fresh.isNotEmpty()) {
+            readersSeen.addAll(fresh)
+            val names = fresh.joinToString(", ").take(150)
+            report(if (first) "screen_readers" else "screen_readers_on", "Screen-reading apps are turned on", "violation", 0, names)
+            if (!readerShield) {
+                readerShield = true
+                shieldFromReaders(content)
+                if (Build.VERSION.SDK_INT < 34) {
+                    content.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                }
+            }
+        }
+        if (found.untrusted.isNotEmpty()) {
+            if (warnText != "overlay") showWarn(
+                "readers",
+                t(
+                    "⚠ Turn off: ${found.untrusted.joinToString(", ")} (Settings → Accessibility). It can read or translate the exam — your teacher has been told.",
+                    "⚠ أوقف: ${found.untrusted.joinToString("، ")} (الإعدادات ← إمكانية الوصول). يستطيع قراءة الامتحان أو ترجمته — وصل تنبيه إلى المعلم."
+                )
+            )
+        } else if (warnText == "readers") {
+            showWarn("", "")
+        }
+        if (first && found.tools.isNotEmpty()) {
+            report("screen_readers_tools", "Accessibility tools on: " + found.tools.joinToString(", "), "info")
+        }
+    }
+
+    /** Hides the exam text from screen-reading apps (Android 14+ does this by itself for non-tools). */
+    private val shieldDelegate = object : View.AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(host, info)
+            if (readerShield) {
+                info.text = null
+                info.contentDescription = null
+                if (Build.VERSION.SDK_INT >= 26) info.hintText = null
+            }
+        }
+
+        override fun onPopulateAccessibilityEvent(host: View, event: AccessibilityEvent) {
+            if (readerShield) event.text.clear() else super.onPopulateAccessibilityEvent(host, event)
+        }
+    }
+
+    private fun shieldFromReaders(v: View) {
+        if (Build.VERSION.SDK_INT >= 34) return
+        v.accessibilityDelegate = shieldDelegate
+        if (v is ViewGroup) for (i in 0 until v.childCount) shieldFromReaders(v.getChildAt(i))
     }
 }
